@@ -1,0 +1,26 @@
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+
+  # Block direct web access to server code, configs, database scripts, and env files
+  RewriteRule ^(\.git|\.env|server\.ts|server/|data/|database/|node_modules/|package\.json|package-lock\.json|tsconfig\.json|vite\.config\.ts|metadata\.json) - [F,L]
+  RewriteRule ^src/.*\.(ts|tsx)$ - [F,L]
+  RewriteRule ^dist/server\.mjs$ - [F,L]
+
+  # Do not rewrite API calls into index.html on static Apache hosting
+  RewriteRule ^api/ - [R=404,L]
+
+  # Serve root "/" directly from the compiled Vite build in dist/
+  RewriteRule ^$ dist/index.html [L]
+
+  # Stop rewriting if already targeting dist/
+  RewriteRule ^dist/ - [L]
+
+  # Serve compiled static assets (JS, CSS, images, logo) transparently from dist/
+  RewriteCond %{DOCUMENT_ROOT}/dist/$1 -f
+  RewriteRule ^(.+)$ dist/$1 [L]
+
+  # SPA fallback for all other routes
+  RewriteRule ^ dist/index.html [L]
+</IfModule>
+
+Options -Indexes

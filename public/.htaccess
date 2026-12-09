@@ -2,6 +2,9 @@
   RewriteEngine On
   RewriteBase /
 
+  # Block direct access to compiled Node server bundle
+  RewriteRule ^server\.mjs$ - [F,L]
+
   # Do not rewrite existing files or directories
   RewriteCond %{REQUEST_FILENAME} -f [OR]
   RewriteCond %{REQUEST_FILENAME} -d
