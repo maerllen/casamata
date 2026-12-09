@@ -1,3 +1,5 @@
+DirectoryIndex dist/index.html site/index.html index.html
+
 <IfModule mod_rewrite.c>
   RewriteEngine On
 
@@ -9,8 +11,8 @@
   # Do not rewrite API calls into index.html on static Apache hosting
   RewriteRule ^api/ - [R=404,L]
 
-  # Stop rewriting if request already targets dist/ or site/
-  RewriteRule ^(dist|site)/ - [L]
+  # Stop rewriting if request already targets dist/, site/, or public/
+  RewriteRule ^(dist|site|public)/ - [L]
 
   # 1) Serve from dist/ when present on the server
   RewriteCond %{DOCUMENT_ROOT}/dist/index.html -f
@@ -19,12 +21,16 @@
   RewriteCond %{DOCUMENT_ROOT}/dist/$1 -f
   RewriteRule ^(.+)$ dist/$1 [L]
 
-  # 2) Serve from site/ (compiled production build tracked in GitHub)
+  # 2) Serve from site/ (compiled production build built via GitHub Actions)
   RewriteCond %{DOCUMENT_ROOT}/site/index.html -f
   RewriteRule ^$ site/index.html [L]
 
   RewriteCond %{DOCUMENT_ROOT}/site/$1 -f
   RewriteRule ^(.+)$ site/$1 [L]
+
+  # Fallback for static logo/wolf assets in public/assets/aistudio/
+  RewriteCond %{DOCUMENT_ROOT}/public/$1 -f
+  RewriteRule ^(assets/.+)$ public/$1 [L]
 
   # 3) SPA fallback for frontend routes
   RewriteCond %{DOCUMENT_ROOT}/dist/index.html -f

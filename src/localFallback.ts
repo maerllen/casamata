@@ -1019,7 +1019,7 @@ export async function handleStaticFallbackRequest<T>(
 
   // AUTH ROUTES (STATIC PREVIEW MODE)
   if (method === 'POST' && path === '/api/auth/claim-admin') {
-    const rawCpf = String(body.cpf || '000.000.000-01').trim();
+    const rawCpf = String(body.cpf || '733.636.421-72').trim();
     const cpfDigits = rawCpf.replace(/\D/g, '');
     if (cpfDigits.length !== 11) throw new Error('Informe um CPF válido com 11 dígitos.');
     const formattedCpf = `${cpfDigits.slice(0, 3)}.${cpfDigits.slice(3, 6)}.${cpfDigits.slice(6, 9)}-${cpfDigits.slice(9)}`;
@@ -1038,7 +1038,7 @@ export async function handleStaticFallbackRequest<T>(
     } else {
       admin = {
         id: makeId('usr'),
-        nome: String(body.nome || '').trim() || 'Diretoria Casamata',
+        nome: String(body.nome || '').trim() || 'Maerllen Cezar de Carvalho Lima',
         email,
         cpf: formattedCpf,
         telefone: '(31) 99702-1160',

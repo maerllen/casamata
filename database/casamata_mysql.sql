@@ -445,6 +445,14 @@ INSERT IGNORE INTO `perfis` (`codigo`, `descricao`) VALUES
   ('armeiro', 'Serviços de armaria na loja, agendamentos de envio e entrada/movimentação/saída de armas'),
   ('instrutor', 'Gestão exclusiva de comandas abertas, lançamento de consumo e cadastro de itens de consumo');
 
+INSERT IGNORE INTO `usuarios`
+  (`id`, `nome`, `email`, `cpf`, `telefone`, `numero_filiacao`, `cr_numero`, `cr_validade`, `senha_hash`, `ativo`)
+VALUES
+  ('usr-admin-1', 'Maerllen Cezar de Carvalho Lima', 'maerllen@gmail.com', '733.636.421-72', '(31) 99702-1160', 'CM-0001', 'CR-310001-MG', '2029-12-31', '', 1);
+
+INSERT IGNORE INTO `usuario_perfis` (`usuario_id`, `perfil_codigo`) VALUES
+  ('usr-admin-1', 'administrador');
+
 INSERT IGNORE INTO `itens_consumo`
   (`id`, `nome`, `categoria`, `valor_socio`, `valor_visitante`, `valor_convidado`, `estoque`, `consumivel`)
 VALUES

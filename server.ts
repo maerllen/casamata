@@ -363,8 +363,8 @@ app.post('/api/auth/claim-admin', (req, res) => {
     return;
   }
 
-  const nome = cleanStr(req.body?.nome, 120) || 'Diretoria Casamata';
-  const rawCpf = cleanStr(req.body?.cpf, 24) || '000.000.000-01';
+  const nome = cleanStr(req.body?.nome, 120) || 'Maerllen Cezar de Carvalho Lima';
+  const rawCpf = cleanStr(req.body?.cpf, 24) || '733.636.421-72';
   const cpfDigits = rawCpf.replace(/\D/g, '');
   const formattedCpf =
     cpfDigits.length === 11
