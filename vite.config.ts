@@ -25,6 +25,21 @@ export default defineConfig(() => {
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
           }
+
+          // Mirror compiled public static assets into /site so GitHub/Hostinger
+          // deployments that skip dist/ still serve the production Vite build.
+          const siteDir = path.resolve(__dirname, 'site');
+          fs.rmSync(siteDir, {recursive: true, force: true});
+          fs.mkdirSync(siteDir, {recursive: true});
+
+          const copyEntries = ['index.html', 'assets', 'src'];
+          for (const entry of copyEntries) {
+            const from = path.join(distDir, entry);
+            const to = path.join(siteDir, entry);
+            if (fs.existsSync(from)) {
+              fs.cpSync(from, to, {recursive: true, force: true});
+            }
+          }
         },
       },
     ],
