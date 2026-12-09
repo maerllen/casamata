@@ -30,7 +30,7 @@ import {
   type UserRole,
 } from '../types';
 import { WolfMascotShowcase } from '../components/WolfMascotShowcase';
-import { ImageField } from './ImageField';
+import { ImageField, MediaAsset } from './ImageField';
 
 // =========================================================================
 // 1. MARKETING — TEMAS COMEMORATIVOS & INTERAÇÃO COM O LOBO
@@ -836,13 +836,12 @@ export function CalendarCoursesPanel({
                     style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder }}
                   >
                     <div className="flex items-start gap-3 min-w-0 flex-1">
-                      <img
-                        src={c.imagemUrl}
-                        alt={c.titulo}
-                        referrerPolicy="no-referrer"
-                        className="w-16 h-12 rounded object-cover shrink-0 border"
+                      <div
+                        className="w-16 h-12 rounded overflow-hidden shrink-0 border bg-black/15"
                         style={{ borderColor: theme.surfaceBorder }}
-                      />
+                      >
+                        <MediaAsset src={c.imagemUrl} alt={c.titulo} muted className="w-full h-full object-cover" />
+                      </div>
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-semibold text-sm truncate" style={{ color: theme.textPrimary }}>
@@ -1052,10 +1051,13 @@ export function CalendarCoursesPanel({
               />
             </div>
             <ImageField
-              label="Foto / Capa da Mídia"
+              label="Foto ou Vídeo da Mídia"
+              hint="Aceita fotos JPG/PNG/WEBP e vídeos MP4/WEBM/MOV ou YouTube/Vimeo"
               value={mediaForm.url}
-              onChange={(url) => setMediaForm({ ...mediaForm, url })}
+              onChange={(url) => setMediaForm((prev) => ({ ...prev, url }))}
+              onDetectedMediaType={(t) => setMediaForm((prev) => ({ ...prev, tipo: t }))}
               theme={theme}
+              allowVideo
             />
             <textarea
               rows={3}
@@ -1087,13 +1089,12 @@ export function CalendarCoursesPanel({
                   style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder }}
                 >
                   <div className="flex items-start gap-3 min-w-0 flex-1">
-                    <img
-                      src={m.url}
-                      alt={m.titulo}
-                      referrerPolicy="no-referrer"
-                      className="w-16 h-16 rounded-lg object-cover shrink-0 border"
+                    <div
+                      className="w-16 h-16 rounded-lg overflow-hidden shrink-0 border bg-black/20"
                       style={{ borderColor: theme.surfaceBorder }}
-                    />
+                    >
+                      <MediaAsset src={m.url} alt={m.titulo} muted className="w-full h-full object-cover" />
+                    </div>
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="text-sm font-semibold truncate" style={{ color: theme.textPrimary }}>
@@ -1471,13 +1472,12 @@ export function StoreSalesPanel({
               style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder }}
             >
               <div className="flex items-center gap-3 min-w-0">
-                <img
-                  src={p.fotoUrl}
-                  alt={p.nome}
-                  referrerPolicy="no-referrer"
-                  className="w-16 h-12 rounded object-cover shrink-0 border"
+                <div
+                  className="w-16 h-12 rounded overflow-hidden shrink-0 border bg-black/15"
                   style={{ borderColor: theme.surfaceBorder }}
-                />
+                >
+                  <MediaAsset src={p.fotoUrl} alt={p.nome} muted className="w-full h-full object-cover" />
+                </div>
                 <div className="min-w-0">
                   <div className="text-xs font-semibold flex flex-wrap items-center gap-1.5" style={{ color: theme.accent }}>
                     <span>

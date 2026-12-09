@@ -8,7 +8,7 @@ import type {
   GunsmithSchedule,
   StoreProduct,
 } from '../types';
-import { ImageField } from './ImageField';
+import { ImageField, MediaAsset } from './ImageField';
 
 interface ArmariaModuleProps {
   theme: ThemeConfig;
@@ -444,13 +444,12 @@ export function ArmariaModule({
               <div className="flex flex-wrap items-start justify-between gap-4 border-b pb-3" style={{ borderColor: theme.surfaceBorder }}>
                 <div className="flex items-start gap-3.5 min-w-0">
                   {ord.fotoUrl && (
-                    <img
-                      src={ord.fotoUrl}
-                      alt={ord.servicos}
-                      referrerPolicy="no-referrer"
-                      className="w-20 h-16 rounded-lg object-cover border shrink-0"
+                    <div
+                      className="w-20 h-16 rounded-lg overflow-hidden border shrink-0 bg-black/20"
                       style={{ borderColor: theme.surfaceBorder }}
-                    />
+                    >
+                      <MediaAsset src={ord.fotoUrl} alt={ord.servicos} muted className="w-full h-full object-cover" />
+                    </div>
                   )}
                   <div className="min-w-0">
                     <div className="text-xs font-mono-num font-semibold" style={{ color: theme.accent }}>
@@ -1153,13 +1152,12 @@ export function ArmariaModule({
                 style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder }}
               >
                 <div className="flex items-start gap-3 min-w-0 flex-1">
-                  <img
-                    src={srv.fotoUrl}
-                    alt={srv.nome}
-                    referrerPolicy="no-referrer"
-                    className="w-16 h-14 rounded-lg object-cover shrink-0 border"
+                  <div
+                    className="w-16 h-14 rounded-lg overflow-hidden shrink-0 border bg-black/20"
                     style={{ borderColor: theme.surfaceBorder }}
-                  />
+                  >
+                    <MediaAsset src={srv.fotoUrl} alt={srv.nome} muted className="w-full h-full object-cover" />
+                  </div>
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <h4 className="font-semibold text-sm" style={{ color: theme.textPrimary }}>{srv.nome}</h4>
@@ -1395,13 +1393,12 @@ export function ArmariaModule({
                   style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder }}
                 >
                   <div className="flex items-start gap-3 min-w-0 flex-1">
-                    <img
-                      src={part.fotoUrl}
-                      alt={part.nome}
-                      referrerPolicy="no-referrer"
-                      className="w-16 h-14 rounded-lg object-cover shrink-0 border"
+                    <div
+                      className="w-16 h-14 rounded-lg overflow-hidden shrink-0 border bg-black/20"
                       style={{ borderColor: theme.surfaceBorder }}
-                    />
+                    >
+                      <MediaAsset src={part.fotoUrl} alt={part.nome} muted className="w-full h-full object-cover" />
+                    </div>
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <h4 className="font-semibold text-sm" style={{ color: theme.textPrimary }}>{part.nome}</h4>

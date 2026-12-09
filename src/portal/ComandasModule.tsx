@@ -65,10 +65,13 @@ export function ComandasModule({
   const isRecepcao = isAdmin || effectiveRoles.includes('recepcao');
   const isInstrutor = isAdmin || effectiveRoles.includes('instrutor');
   const isArmeiro = isAdmin || effectiveRoles.includes('armeiro');
-  const isPureFiliado = !isAdmin && !isRecepcao && !isInstrutor && !isArmeiro && effectiveRoles.includes('filiado');
-  const canSeeAllComandas = isAdmin || isRecepcao || isArmeiro;
-  const canLaunchStoreProducts = isAdmin || isArmeiro || isRecepcao;
-  const canManageItems = isAdmin || isInstrutor || isArmeiro || isRecepcao;
+  const isVenda = isAdmin || effectiveRoles.includes('venda');
+  const isPureFiliado =
+    !isAdmin && !isRecepcao && !isInstrutor && !isArmeiro && !isVenda && effectiveRoles.includes('filiado');
+  const canSeeAllComandas = isAdmin || isRecepcao || isArmeiro || isVenda;
+  const canLaunchConsumption = isAdmin || isInstrutor || isArmeiro || isRecepcao;
+  const canLaunchStoreProducts = isAdmin || isVenda || isRecepcao || isArmeiro;
+  const canManageItems = isAdmin || isInstrutor || isArmeiro;
 
   const [tab, setTab] = useState<'abertas' | 'novo' | 'historico' | 'convidados' | 'itens'>('abertas');
   const [selectedComandaId, setSelectedComandaId] = useState<string | null>(null);
@@ -76,7 +79,7 @@ export function ComandasModule({
   const [message, setMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [refreshingLive, setRefreshingLive] = useState(false);
 
-  // Recepção / Admin / Armeiro Filters & Grouping
+  // Recepção / Admin / Armeiro / Venda Filters & Grouping
   const [filterName, setFilterName] = useState('');
   const [filterCpf, setFilterCpf] = useState('');
   const [filterProduct, setFilterProduct] = useState('');
@@ -94,9 +97,9 @@ export function ComandasModule({
   const [sponsorSearch, setSponsorSearch] = useState('');
   const [linkedFiliadoId, setLinkedFiliadoId] = useState('');
 
-  // Add Consumption Line State (supports both Range Items AND Store/Armaria Products & Services)
+  // Add Consumption Line State (Estande/Armaria items OR Loja Online stock)
   const [itemSource, setItemSource] = useState<'consumption' | 'store'>(
-    isArmeiro && !isInstrutor && !isRecepcao ? 'store' : 'consumption'
+    !canLaunchConsumption && canLaunchStoreProducts ? 'store' : 'consumption'
   );
   const [selectedItemId, setSelectedItemId] = useState('');
   const [selectedStoreProductId, setSelectedStoreProductId] = useState('');
@@ -114,6 +117,15 @@ export function ComandasModule({
     estoque: '100',
     consumivel: true,
   });
+
+  // Keep itemSource aligned when role permissions change (e.g. Admin role preview)
+  useEffect(() => {
+    if (!canLaunchConsumption && canLaunchStoreProducts && itemSource !== 'store') {
+      setItemSource('store');
+    } else if (canLaunchConsumption && !canLaunchStoreProducts && itemSource !== 'consumption') {
+      setItemSource('consumption');
+    }
+  }, [canLaunchConsumption, canLaunchStoreProducts, itemSource]);
 
   // Real-time auto-polling every 10s while viewing open comandas
   useEffect(() => {
@@ -161,12 +173,34 @@ export function ComandasModule({
     );
   }, [filiados, sponsorSearch]);
 
-  // Sort store products putting Armaria services & parts first for Armeiro convenience
+  // Consumption items allowed by role:
+  // Instrutor (pure) => EXCLUSIVELY Estande; Armeiro / Recepção / Admin => Estande + Armaria
+  const allowedConsumptionItems = useMemo(() => {
+    const isPureInstructor = !isAdmin && isInstrutor && !isArmeiro && !isRecepcao;
+    const base = isPureInstructor
+      ? consumptionItems.filter((it) => (it.setor || 'estande') === 'estande')
+      : consumptionItems;
+    return [...base].sort((a, b) => {
+      const sa = a.setor === 'armaria' ? 1 : 0;
+      const sb = b.setor === 'armaria' ? 1 : 0;
+      if (isArmeiro && !isInstrutor && !isAdmin) return sb - sa || a.nome.localeCompare(b.nome);
+      return sa - sb || a.nome.localeCompare(b.nome);
+    });
+  }, [consumptionItems, isAdmin, isInstrutor, isArmeiro, isRecepcao]);
+
+  // Store products allowed by role:
+  // Venda / Recepção / Admin => all online store stock; Armeiro (pure) => Serviços/Peças de Armaria
   const sortedStoreProducts = useMemo(() => {
+    const canSeeAllStore = isAdmin || isVenda || isRecepcao;
+    const base = canSeeAllStore
+      ? storeProducts
+      : storeProducts.filter(
+          (p) => p.categoria === 'Serviços de Armaria' || p.categoria === 'Peças de Armaria'
+        );
     const rank = (cat: string) =>
       cat === 'Serviços de Armaria' ? 0 : cat === 'Peças de Armaria' ? 1 : 2;
-    return [...storeProducts].sort((a, b) => rank(a.categoria) - rank(b.categoria) || a.nome.localeCompare(b.nome));
-  }, [storeProducts]);
+    return [...base].sort((a, b) => rank(a.categoria) - rank(b.categoria) || a.nome.localeCompare(b.nome));
+  }, [storeProducts, isAdmin, isVenda, isRecepcao]);
 
   const matchesStaffFilters = (c: Comanda): boolean => {
     if (!canSeeAllComandas) return true;
@@ -305,7 +339,7 @@ export function ComandasModule({
 
   const canAddItemsToComanda = (c: Comanda): boolean => {
     if (c.status === 'fechada') return false;
-    if (isAdmin || isRecepcao || isArmeiro) return true;
+    if (isAdmin || isRecepcao || isArmeiro || isVenda) return true;
     if (isInstrutor) {
       return !c.assignedInstructorId || c.assignedInstructorId === currentUser.id;
     }
@@ -374,7 +408,7 @@ export function ComandasModule({
     if (!activeComanda) return;
     setMessage(null);
     try {
-      if (itemSource === 'store') {
+      if (itemSource === 'store' || !canLaunchConsumption) {
         if (!selectedStoreProductId) return;
         await apiRequest(`/api/comandas/${activeComanda.id}/items`, {
           method: 'POST',
@@ -937,7 +971,7 @@ export function ComandasModule({
                     </div>
                   </div>
 
-                  {/* Add Item Form — Instrutor (range items), Armeiro / Recepção / Admin (range items + Armaria/Loja) */}
+                  {/* Add Item Form — Instrutor (Estande), Armeiro (Estande + Armaria), Venda (Loja Online), Recepção/Admin (Tudo) */}
                   {canAddItemsToComanda(activeComanda) && (
                     <form
                       onSubmit={handleAddLine}
@@ -946,9 +980,13 @@ export function ComandasModule({
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="text-xs font-semibold" style={{ color: theme.textPrimary }}>
-                          Lançar Consumo, Serviço ou Peça na Comanda
+                          {!canLaunchConsumption && canLaunchStoreProducts
+                            ? 'Lançar Produto do Estoque da Loja Online na Comanda'
+                            : isInstrutor && !isArmeiro && !isRecepcao && !isAdmin
+                              ? 'Lançar Consumo ou Serviço do Estande na Comanda'
+                              : 'Lançar Consumo, Serviço ou Produto na Comanda'}
                         </div>
-                        {canLaunchStoreProducts && (
+                        {canLaunchConsumption && canLaunchStoreProducts && (
                           <div className="flex gap-1.5">
                             <button
                               type="button"
@@ -961,7 +999,7 @@ export function ComandasModule({
                               }}
                             >
                               <Package className="w-3 h-3" />
-                              Itens de Estande
+                              {isArmeiro || isAdmin || isRecepcao ? 'Estande & Armaria' : 'Itens de Estande'}
                             </button>
                             <button
                               type="button"
@@ -974,14 +1012,14 @@ export function ComandasModule({
                               }}
                             >
                               <ShoppingBag className="w-3 h-3" />
-                              Armaria (Serviços/Peças) & Loja
+                              {isVenda || isRecepcao || isAdmin ? 'Estoque Loja Online' : 'Peças & Serviços Armaria'}
                             </button>
                           </div>
                         )}
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-                        {itemSource === 'store' && canLaunchStoreProducts ? (
+                        {((itemSource === 'store' && canLaunchStoreProducts) || !canLaunchConsumption) ? (
                           <select
                             required
                             value={selectedStoreProductId}
@@ -993,7 +1031,11 @@ export function ComandasModule({
                               color: theme.textPrimary,
                             }}
                           >
-                            <option value="">Selecione serviço de armaria, peça ou produto da loja...</option>
+                            <option value="">
+                              {isVenda || isRecepcao || isAdmin
+                                ? 'Selecione produto do estoque da Loja Online...'
+                                : 'Selecione peça ou serviço de armaria...'}
+                            </option>
                             {sortedStoreProducts.map((p) => (
                               <option key={p.id} value={p.id}>
                                 [{p.categoria}] {p.nome} — {formatCurrency(p.precoPromocional || p.preco)}
@@ -1014,10 +1056,16 @@ export function ComandasModule({
                               color: theme.textPrimary,
                             }}
                           >
-                            <option value="">Selecione munição, alvo ou serviço de estande...</option>
-                            {consumptionItems.map((it) => (
+                            <option value="">
+                              {isArmeiro || isAdmin || isRecepcao
+                                ? 'Selecione consumo/serviço do Estande ou da Armaria...'
+                                : 'Selecione consumo ou serviço do Estande...'}
+                            </option>
+                            {allowedConsumptionItems.map((it) => (
                               <option key={it.id} value={it.id}>
-                                [{it.categoria}] {it.nome} — {formatCurrency(getPriceForClient(it, activeComanda.clientType))} (Est: {it.estoque})
+                                [{it.setor === 'armaria' ? 'Armaria' : 'Estande'} · {it.categoria}] {it.nome} —{' '}
+                                {formatCurrency(getPriceForClient(it, activeComanda.clientType))}
+                                {it.tipoRegistro === 'consumo' || it.consumivel ? ` (Est: ${it.estoque})` : ' (Serviço)'}
                               </option>
                             ))}
                           </select>

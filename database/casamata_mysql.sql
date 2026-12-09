@@ -124,7 +124,7 @@ CREATE TABLE IF NOT EXISTS `instrutores` (
   `registro` VARCHAR(120) DEFAULT NULL,
   `descricao` TEXT NOT NULL,
   `curriculo_json` JSON NOT NULL,
-  `foto_url` MEDIUMTEXT DEFAULT NULL,
+  `foto_url` LONGTEXT DEFAULT NULL,
   `ativo` TINYINT(1) NOT NULL DEFAULT 1,
   `arquivado` TINYINT(1) NOT NULL DEFAULT 0,
   `criado_em` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -144,7 +144,7 @@ CREATE TABLE IF NOT EXISTS `cursos` (
   `vagas_totais` INT UNSIGNED NOT NULL DEFAULT 12,
   `vagas_ocupadas` INT UNSIGNED NOT NULL DEFAULT 0,
   `descricao` TEXT NOT NULL,
-  `imagem_url` MEDIUMTEXT DEFAULT NULL,
+  `imagem_url` LONGTEXT DEFAULT NULL,
   `status` ENUM('aberto', 'encerrado', 'em-breve') NOT NULL DEFAULT 'aberto',
   `arquivado` TINYINT(1) NOT NULL DEFAULT 0,
   `criado_em` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -207,7 +207,7 @@ CREATE TABLE IF NOT EXISTS `loja_produtos` (
   `descricao` TEXT DEFAULT NULL,
   `preco` DECIMAL(10,2) NOT NULL,
   `preco_promocional` DECIMAL(10,2) DEFAULT NULL,
-  `foto_url` MEDIUMTEXT DEFAULT NULL,
+  `foto_url` LONGTEXT DEFAULT NULL,
   `formas_pagamento_json` JSON NOT NULL,
   `estoque` INT UNSIGNED NOT NULL DEFAULT 0,
   `destaque` TINYINT(1) NOT NULL DEFAULT 0,
@@ -229,8 +229,8 @@ CREATE TABLE IF NOT EXISTS `midias` (
   `titulo` VARCHAR(160) NOT NULL,
   `tipo` ENUM('foto', 'video') NOT NULL DEFAULT 'foto',
   `categoria` ENUM('evento', 'armaria', 'estande', 'competicao') NOT NULL DEFAULT 'evento',
-  `url` MEDIUMTEXT NOT NULL,
-  `thumbnail_url` MEDIUMTEXT DEFAULT NULL,
+  `url` LONGTEXT NOT NULL,
+  `thumbnail_url` LONGTEXT DEFAULT NULL,
   `data_publicacao` DATE NOT NULL,
   `descricao` TEXT DEFAULT NULL,
   `arquivado` TINYINT(1) NOT NULL DEFAULT 0,
@@ -299,21 +299,47 @@ CREATE TABLE IF NOT EXISTS `armaria_movimentacoes` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -----------------------------------------------------------------------------
--- 8. ITENS DE CONSUMO & COMANDAS (RECEPÇÃO, INSTRUTOR, ARMEIRO, ADMIN, FILIADO)
+-- 8. MATERIAIS E SERVIÇOS (ESTANDE & ARMARIA), ENTRADAS DE ESTOQUE & COMANDAS
 -- -----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS `itens_consumo` (
   `id` CHAR(36) NOT NULL,
   `nome` VARCHAR(160) NOT NULL,
+  `setor` ENUM('estande', 'armaria') NOT NULL DEFAULT 'estande' COMMENT 'estande = Instrutor, armaria = Armeiro',
+  `tipo_registro` ENUM('consumo', 'servico') NOT NULL DEFAULT 'consumo' COMMENT 'consumo = controla estoque, servico = serviço',
   `categoria` VARCHAR(80) NOT NULL DEFAULT 'Geral',
   `valor_socio` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
   `valor_visitante` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
   `valor_convidado` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
   `estoque` INT UNSIGNED NOT NULL DEFAULT 0,
-  `consumivel` TINYINT(1) NOT NULL DEFAULT 1 COMMENT '1 = Material de consumo, 0 = Serviço ou locação',
+  `consumivel` TINYINT(1) NOT NULL DEFAULT 1 COMMENT '1 = Material de consumo (reduz estoque), 0 = Serviço ou locação',
+  `foto_url` LONGTEXT DEFAULT NULL,
+  `descricao` TEXT DEFAULT NULL,
   `criado_por_usuario_id` CHAR(36) DEFAULT NULL,
   `criado_em` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
+  KEY `idx_itens_setor_tipo` (`setor`, `tipo_registro`),
   CONSTRAINT `fk_itens_consumo_user` FOREIGN KEY (`criado_por_usuario_id`) REFERENCES `usuarios` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `estoque_entradas` (
+  `id` CHAR(36) NOT NULL,
+  `item_consumo_id` CHAR(36) NOT NULL,
+  `item_nome` VARCHAR(160) NOT NULL,
+  `setor` ENUM('estande', 'armaria') NOT NULL DEFAULT 'estande',
+  `quantidade` INT UNSIGNED NOT NULL,
+  `estoque_anterior` INT UNSIGNED NOT NULL DEFAULT 0,
+  `estoque_novo` INT UNSIGNED NOT NULL DEFAULT 0,
+  `data_entrada` DATE NOT NULL,
+  `hora_entrada` TIME NOT NULL,
+  `observacao` VARCHAR(255) DEFAULT NULL,
+  `usuario_id` CHAR(36) DEFAULT NULL,
+  `usuario_nome` VARCHAR(140) NOT NULL,
+  `criado_em` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_est_ent_item` (`item_consumo_id`),
+  KEY `idx_est_ent_setor_data` (`setor`, `data_entrada`),
+  CONSTRAINT `fk_est_ent_item` FOREIGN KEY (`item_consumo_id`) REFERENCES `itens_consumo` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_est_ent_user` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `comandas` (
@@ -481,13 +507,13 @@ INSERT IGNORE INTO `configuracoes_site` (`id`, `tema_ativo`, `texto_aviso_topo`)
 VALUES (1, 'padrao', 'Horário de funcionamento: Terça a Domingo das 09h às 21h — Agende sua pista ou curso!');
 
 INSERT INTO `perfis` (`codigo`, `descricao`) VALUES
-  ('administrador', 'Acesso irrestrito a todos os módulos, imagens e informações do site e do sistema'),
+  ('administrador', 'Acesso irrestrito a todos os módulos, imagens, vídeos, estoques, comandas e informações do site e sistema'),
   ('filiado', 'Perfil, histórico próprio de consumos, histórico de visitas/consumos de convidados vinculados e comanda em tempo real'),
-  ('venda', 'Gestão completa da Loja Virtual com lançamento de produtos e serviços em qualquer segmento'),
-  ('marketing', 'Calendário de cursos/provas/etapas/feriados, mídias, filiados e temas comemorativos'),
-  ('recepcao', 'Produtos da loja/armaria, cadastro e edição de filiados, visitantes/convidados e gestão/filtros de comandas'),
-  ('armeiro', 'Gestão completa da Armaria, estoque de peças (loja ou interno), lançamento em qualquer comanda aberta e visão de todas as comandas'),
-  ('instrutor', 'Gestão do Corpo Técnico Casamata, criação de materiais/serviços do estande, assumir comandas abertas e histórico próprio')
+  ('venda', 'Gestão completa da Loja Virtual (todos os segmentos) e lançamento de produtos do estoque da loja online em comandas'),
+  ('marketing', 'Calendário de cursos/provas/etapas/feriados, mídias (fotos e vídeos), filiados e temas comemorativos'),
+  ('recepcao', 'Produtos da loja/armaria, cadastro e edição de filiados, visitantes/convidados, lançamento da loja online e gestão/filtros de comandas'),
+  ('armeiro', 'Gestão da Armaria, Materiais e Serviços da Armaria (estoque/entradas/valores/mídia) e lançamento de itens do estande e armaria em qualquer comanda aberta'),
+  ('instrutor', 'Gestão do Corpo Técnico Casamata, Materiais e Serviços do Estande (estoque/entradas/valores/mídia), assumir comandas e lançar exclusivamente itens do estande')
 ON DUPLICATE KEY UPDATE
   `descricao` = VALUES(`descricao`);
 
@@ -500,18 +526,20 @@ INSERT IGNORE INTO `usuario_perfis` (`usuario_id`, `perfil_codigo`) VALUES
   ('usr-admin-1', 'administrador');
 
 INSERT IGNORE INTO `itens_consumo`
-  (`id`, `nome`, `categoria`, `valor_socio`, `valor_visitante`, `valor_convidado`, `estoque`, `consumivel`)
+  (`id`, `nome`, `setor`, `tipo_registro`, `categoria`, `valor_socio`, `valor_visitante`, `valor_convidado`, `estoque`, `consumivel`)
 VALUES
-  ('cit-0001-9mm', 'Munição 9x19mm Recarregada', 'Munição', 5.50, 6.50, 5.50, 2500, 1),
-  ('cit-0002-380', 'Munição .380 ACP Recarregada', 'Munição', 5.20, 6.20, 5.20, 1800, 1),
-  ('cit-0003-38',  'Munição .38 SPL Recarregada', 'Munição', 5.00, 6.00, 5.00, 1200, 1),
-  ('cit-0004-alv', 'Alvo Oficial 4 Cores / IPSC Papelão', 'Alvos', 8.00, 12.00, 10.00, 400, 1),
-  ('cit-0005-loc', 'Locação de Pistola do Clube (por sessão)', 'Equipamento / Locação', 40.00, 90.00, 60.00, 14, 0),
-  ('cit-0006-epi', 'Kit Proteção (Abafador + Óculos Balístico)', 'Equipamento / Locação', 0.00, 25.00, 15.00, 30, 0),
-  ('cit-0007-pis', 'Diária de Pista / Estande', 'Pista', 0.00, 120.00, 60.00, 999, 0),
-  ('cit-0008-vip', 'Acompanhamento VIP de Instrutor (1h)', 'Acompanhamento VIP', 150.00, 220.00, 180.00, 999, 0),
-  ('cit-0009-aul', 'Aula Particular de Tiro Técnico (1h30)', 'Aula Particular', 220.00, 320.00, 260.00, 999, 0),
-  ('cit-0010-tst', 'Teste de Tiro / Avaliação Prática', 'Teste de Tiro', 120.00, 190.00, 150.00, 999, 0);
+  ('cit-0001-9mm', 'Munição 9x19mm Recarregada', 'estande', 'consumo', 'Munição', 5.50, 6.50, 5.50, 2500, 1),
+  ('cit-0002-380', 'Munição .380 ACP Recarregada', 'estande', 'consumo', 'Munição', 5.20, 6.20, 5.20, 1800, 1),
+  ('cit-0003-38',  'Munição .38 SPL Recarregada', 'estande', 'consumo', 'Munição', 5.00, 6.00, 5.00, 1200, 1),
+  ('cit-0004-alv', 'Alvo Oficial 4 Cores / IPSC Papelão', 'estande', 'consumo', 'Alvos', 8.00, 12.00, 10.00, 400, 1),
+  ('cit-0005-loc', 'Locação de Pistola do Clube (por sessão)', 'estande', 'servico', 'Equipamento / Locação', 40.00, 90.00, 60.00, 14, 0),
+  ('cit-0006-epi', 'Kit Proteção (Abafador + Óculos Balístico)', 'estande', 'servico', 'Equipamento / Locação', 0.00, 25.00, 15.00, 30, 0),
+  ('cit-0007-pis', 'Diária de Pista / Estande', 'estande', 'servico', 'Pista', 0.00, 120.00, 60.00, 999, 0),
+  ('cit-0008-vip', 'Acompanhamento VIP de Instrutor (1h)', 'estande', 'servico', 'Acompanhamento VIP', 150.00, 220.00, 180.00, 999, 0),
+  ('cit-0009-aul', 'Aula Particular de Tiro Técnico (1h30)', 'estande', 'servico', 'Aula Particular', 220.00, 320.00, 260.00, 999, 0),
+  ('cit-0010-tst', 'Teste de Tiro / Avaliação Prática', 'estande', 'servico', 'Teste de Tiro', 120.00, 190.00, 150.00, 999, 0),
+  ('cit-0011-arm-kit', 'Kit Limpeza e Lubrificação Técnica (Insumos Armaria)', 'armaria', 'consumo', 'Insumos de Armaria', 65.00, 85.00, 75.00, 40, 1),
+  ('cit-0012-arm-srv', 'Limpeza Completa & Inspeção de Bancada', 'armaria', 'servico', 'Serviço de Armaria', 120.00, 160.00, 140.00, 999, 0);
 
 INSERT IGNORE INTO `loja_produtos`
   (`id`, `nome`, `categoria`, `descricao`, `preco`, `preco_promocional`, `foto_url`, `formas_pagamento_json`, `estoque`, `destaque`, `calibre_ou_especificacao`, `visivel_na_loja`, `criado_por_perfil`)

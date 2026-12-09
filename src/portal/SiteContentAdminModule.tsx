@@ -14,7 +14,7 @@ import {
 import { apiRequest, formatPhone } from '../api';
 import type { ThemeConfig } from '../themes';
 import type { HeroStat, InfrastructureSpace, Instructor, SiteSettings } from '../types';
-import { CLUB_IMAGE_PRESETS, ImageField } from './ImageField';
+import { CLUB_IMAGE_PRESETS, ImageField, MediaAsset } from './ImageField';
 
 type ArchiveFilter = 'ativos' | 'arquivados' | 'todos';
 
@@ -1028,13 +1028,12 @@ export function SiteContentAdminModule({
                     style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder }}
                   >
                     <div className="flex items-start gap-3 min-w-0 flex-1">
-                      <img
-                        src={sp.imageUrl}
-                        alt={sp.title}
-                        referrerPolicy="no-referrer"
-                        className="w-24 h-16 rounded-lg object-cover shrink-0 border"
+                      <div
+                        className="w-24 h-16 rounded-lg overflow-hidden shrink-0 border bg-black/20"
                         style={{ borderColor: theme.surfaceBorder }}
-                      />
+                      >
+                        <MediaAsset src={sp.imageUrl} alt={sp.title} muted className="w-full h-full object-cover" />
+                      </div>
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-semibold text-sm" style={{ color: theme.textPrimary }}>
@@ -1323,13 +1322,12 @@ export function SiteContentAdminModule({
                   style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder }}
                 >
                   <div className="flex items-start gap-3.5 min-w-0 flex-1">
-                    <img
-                      src={inst.fotoUrl}
-                      alt={inst.nome}
-                      referrerPolicy="no-referrer"
-                      className="w-16 h-16 rounded-lg object-cover shrink-0 border"
+                    <div
+                      className="w-16 h-16 rounded-lg overflow-hidden shrink-0 border bg-black/20"
                       style={{ borderColor: theme.surfaceBorder }}
-                    />
+                    >
+                      <MediaAsset src={inst.fotoUrl} alt={inst.nome} muted className="w-full h-full object-cover" />
+                    </div>
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-semibold text-sm" style={{ color: theme.textPrimary }}>

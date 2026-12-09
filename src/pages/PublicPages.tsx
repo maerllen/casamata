@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiRequest, formatCpf, formatCurrency, formatDateBR, formatPhone } from '../api';
+import { MediaAsset, isVideoUrl } from '../portal/ImageField';
 import type { ThemeConfig } from '../themes';
 import {
   STORE_CATEGORIES,
@@ -189,10 +190,12 @@ export function HomePage({
             style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder }}
           >
             <div className="aspect-[16/9] overflow-hidden">
-              <img
+              <MediaAsset
                 src={settings.pillarInfraImageUrl || '/src/assets/images/hero_estande_tiro_1796825525225.jpg'}
                 alt={settings.pillarInfraTitle || 'Estande indoor Casamata'}
-                referrerPolicy="no-referrer"
+                muted
+                loop
+                autoPlay
                 className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
               />
             </div>
@@ -220,10 +223,12 @@ export function HomePage({
               style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder }}
             >
               <div className="h-44 overflow-hidden">
-                <img
+                <MediaAsset
                   src={settings.pillarArmariaImageUrl || '/src/assets/images/armaria_bancada_servico_1796825526444.jpg'}
                   alt={settings.pillarArmariaTitle || 'Bancada de Armaria Casamata'}
-                  referrerPolicy="no-referrer"
+                  muted
+                  loop
+                  autoPlay
                   className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                 />
               </div>
@@ -353,10 +358,11 @@ export function HomePage({
               style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder }}
             >
               <div className="aspect-[4/3] overflow-hidden">
-                <img
+                <MediaAsset
                   src={prod.fotoUrl}
                   alt={prod.nome}
-                  referrerPolicy="no-referrer"
+                  muted
+                  controls={isVideoUrl(prod.fotoUrl)}
                   className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                 />
               </div>
@@ -419,10 +425,11 @@ export function InstructorsPage({ theme, settings, instructors, onNavigate }: Sh
             style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder }}
           >
             <div className="lg:col-span-4 aspect-[4/3] lg:aspect-auto">
-              <img
+              <MediaAsset
                 src={inst.fotoUrl}
                 alt={inst.nome}
-                referrerPolicy="no-referrer"
+                controls={isVideoUrl(inst.fotoUrl)}
+                muted={false}
                 className="w-full h-full object-cover"
               />
             </div>
@@ -549,10 +556,11 @@ export function CoursesPage({ theme, courses, onRefreshPublic }: SharedPublicPro
             >
               <div>
                 <div className="aspect-[16/10] overflow-hidden">
-                  <img
+                  <MediaAsset
                     src={crs.imagemUrl}
                     alt={crs.titulo}
-                    referrerPolicy="no-referrer"
+                    controls={isVideoUrl(crs.imagemUrl)}
+                    muted
                     className="w-full h-full object-cover"
                   />
                 </div>
@@ -1016,10 +1024,16 @@ export function ArmariaPage({ theme, storeProducts, mediaItems }: SharedPublicPr
                     className="rounded-xl border overflow-hidden"
                     style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder }}
                   >
-                    <div className="relative aspect-[16/10]">
-                      <img src={m.url} alt={m.titulo} referrerPolicy="no-referrer" className="w-full h-full object-cover" />
-                      {m.tipo === 'video' && (
-                        <div className="absolute inset-0 bg-black/35 flex items-center justify-center">
+                    <div className="relative aspect-[16/10] bg-black">
+                      <MediaAsset
+                        src={m.url}
+                        alt={m.titulo}
+                        controls={m.tipo === 'video' || isVideoUrl(m.url)}
+                        muted={false}
+                        className="w-full h-full object-cover"
+                      />
+                      {m.tipo === 'video' && !isVideoUrl(m.url) && (
+                        <div className="absolute inset-0 bg-black/35 flex items-center justify-center pointer-events-none">
                           <span className="w-12 h-12 rounded-full bg-white/90 text-neutral-900 flex items-center justify-center shadow-lg">
                             <Play className="w-5 h-5 ml-0.5" />
                           </span>
@@ -1274,14 +1288,14 @@ export function MediaPage({ theme, mediaItems }: SharedPublicProps) {
             className="rounded-xl border overflow-hidden cursor-pointer group"
             style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder }}
           >
-            <div className="relative aspect-[16/10] overflow-hidden">
-              <img
+            <div className="relative aspect-[16/10] overflow-hidden bg-black">
+              <MediaAsset
                 src={item.thumbnailUrl || item.url}
                 alt={item.titulo}
-                referrerPolicy="no-referrer"
+                muted
                 className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
               />
-              {item.tipo === 'video' && (
+              {(item.tipo === 'video' || isVideoUrl(item.url)) && (
                 <div className="absolute inset-0 bg-black/35 flex items-center justify-center">
                   <span className="w-12 h-12 rounded-full bg-white text-neutral-900 flex items-center justify-center shadow-lg">
                     <Play className="w-5 h-5 ml-0.5" />
@@ -1292,7 +1306,7 @@ export function MediaPage({ theme, mediaItems }: SharedPublicProps) {
             <div className="p-5">
               <div className="text-xs mb-1" style={{ color: theme.textMuted }}>
                 <span className="font-semibold" style={{ color: theme.accent }}>
-                  {item.tipo === 'video' ? 'Vídeo Curto' : 'Fotografia'}
+                  {item.tipo === 'video' || isVideoUrl(item.url) ? 'Vídeo Curto' : 'Fotografia'}
                 </span>{' '}
                 · {formatDateBR(item.data)}
               </div>
@@ -1318,10 +1332,12 @@ export function MediaPage({ theme, mediaItems }: SharedPublicProps) {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="relative aspect-[16/9] bg-black">
-              <img
+              <MediaAsset
                 src={activeItem.url}
                 alt={activeItem.titulo}
-                referrerPolicy="no-referrer"
+                controls
+                autoPlay
+                muted={false}
                 className="w-full h-full object-contain"
               />
               <button
@@ -1409,10 +1425,11 @@ export function InfrastructurePage({ theme, settings }: SharedPublicProps) {
             style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder }}
           >
             <div className={`lg:col-span-6 ${i % 2 === 1 ? 'lg:order-2' : ''}`}>
-              <img
+              <MediaAsset
                 src={sp.imageUrl}
                 alt={sp.title}
-                referrerPolicy="no-referrer"
+                controls={isVideoUrl(sp.imageUrl)}
+                muted={false}
                 className="w-full h-72 sm:h-80 object-cover rounded-lg"
               />
             </div>
@@ -1519,10 +1536,11 @@ export function StorePage({ theme, settings, storeProducts }: SharedPublicProps)
               >
                 <div>
                   <div className="aspect-[4/3] overflow-hidden">
-                    <img
+                    <MediaAsset
                       src={prod.fotoUrl}
                       alt={prod.nome}
-                      referrerPolicy="no-referrer"
+                      controls={isVideoUrl(prod.fotoUrl)}
+                      muted={false}
                       className="w-full h-full object-cover"
                     />
                   </div>

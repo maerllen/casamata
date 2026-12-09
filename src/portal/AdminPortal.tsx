@@ -9,6 +9,7 @@ import {
   Globe,
   LayoutDashboard,
   LogOut,
+  Package,
   Palette,
   ShoppingBag,
   Trash2,
@@ -33,6 +34,7 @@ import {
   type MediaItem,
   type MemberDocument,
   type SiteSettings,
+  type StockEntry,
   type StoreProduct,
   type SupportTicket,
   type UserPublic,
@@ -49,6 +51,7 @@ import {
 } from './MarketingStoreUsersModules';
 import { FiliadoSupportModule } from './FiliadoSupportModule';
 import { SiteContentAdminModule } from './SiteContentAdminModule';
+import { MaterialsServicesModule } from './MaterialsServicesModule';
 
 export interface PortalData {
   user: UserPublic;
@@ -56,6 +59,7 @@ export interface PortalData {
   users: UserPublic[];
   comandas: Comanda[];
   consumptionItems: ConsumptionItem[];
+  stockEntries: StockEntry[];
   storeProducts: StoreProduct[];
   calendarEvents: CalendarEvent[];
   courses: Course[];
@@ -74,6 +78,7 @@ export interface PortalData {
 type PortalSectionId =
   | 'resumo'
   | 'conteudo'
+  | 'materiais'
   | 'comandas'
   | 'filiado'
   | 'armaria'
@@ -127,10 +132,15 @@ export function AdminPortal({
     } else if (hasRole('instrutor')) {
       list.push({ id: 'conteudo', label: 'Corpo Técnico Casamata', icon: Globe });
     }
-    if (hasRole('recepcao', 'instrutor', 'armeiro', 'filiado')) {
+    if (hasRole('instrutor', 'armeiro')) {
+      list.push({ id: 'materiais', label: 'Materiais e Serviços', icon: Package });
+    }
+    if (hasRole('recepcao', 'instrutor', 'armeiro', 'venda', 'filiado')) {
       list.push({
         id: 'comandas',
-        label: !hasRole('recepcao', 'instrutor', 'armeiro') ? 'Meu Perfil & Comandas' : 'Comandas & Consumo',
+        label: !hasRole('recepcao', 'instrutor', 'armeiro', 'venda')
+          ? 'Meu Perfil & Comandas'
+          : 'Comandas & Consumo',
         icon: ClipboardList,
       });
     }
@@ -496,6 +506,16 @@ export function AdminPortal({
               settings={data.settings}
               instructors={data.instructors}
               instructorOnlyMode={!hasRole('administrador')}
+              onRefresh={onRefresh}
+            />
+          )}
+
+          {safeSection === 'materiais' && hasRole('instrutor', 'armeiro') && (
+            <MaterialsServicesModule
+              theme={theme}
+              effectiveRoles={effectiveRoles}
+              consumptionItems={data.consumptionItems}
+              stockEntries={data.stockEntries || []}
               onRefresh={onRefresh}
             />
           )}

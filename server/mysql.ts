@@ -170,29 +170,60 @@ async function syncNormalizedTablesBestEffort(activePool: Pool, db: CasamataData
       }
     }
 
-    // 3. Consumption items
+    // 3. Consumption items (Estande & Armaria)
     for (const it of db.consumptionItems) {
       await activePool.execute(
         `INSERT INTO itens_consumo
-          (id, nome, categoria, valor_socio, valor_visitante, valor_convidado, estoque, consumivel)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+          (id, nome, setor, tipo_registro, categoria, valor_socio, valor_visitante, valor_convidado, estoque, consumivel, foto_url, descricao)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE
           nome = VALUES(nome),
+          setor = VALUES(setor),
+          tipo_registro = VALUES(tipo_registro),
           categoria = VALUES(categoria),
           valor_socio = VALUES(valor_socio),
           valor_visitante = VALUES(valor_visitante),
           valor_convidado = VALUES(valor_convidado),
           estoque = VALUES(estoque),
-          consumivel = VALUES(consumivel)`,
+          consumivel = VALUES(consumivel),
+          foto_url = VALUES(foto_url),
+          descricao = VALUES(descricao)`,
         [
           it.id,
           it.nome,
+          it.setor === 'armaria' ? 'armaria' : 'estande',
+          it.tipoRegistro === 'servico' ? 'servico' : 'consumo',
           it.categoria,
           it.valorSocio,
           it.valorVisitante,
           it.valorConvidado,
           it.estoque,
           it.consumivel ? 1 : 0,
+          it.fotoUrl || null,
+          it.descricao || null,
+        ]
+      );
+    }
+
+    // 3b. Stock entries log
+    for (const se of db.stockEntries || []) {
+      await activePool.execute(
+        `INSERT IGNORE INTO estoque_entradas
+          (id, item_consumo_id, item_nome, setor, quantidade, estoque_anterior, estoque_novo, data_entrada, hora_entrada, observacao, usuario_id, usuario_nome)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          se.id,
+          se.itemId,
+          se.itemNome,
+          se.setor === 'armaria' ? 'armaria' : 'estande',
+          se.quantidade,
+          se.estoqueAnterior,
+          se.estoqueNovo,
+          se.data,
+          se.hora,
+          se.observacao || null,
+          se.usuarioId || null,
+          se.usuarioNome,
         ]
       );
     }

@@ -16,6 +16,8 @@ import { isMySQLActive } from './server/mysql';
 import type {
   CalendarCategory,
   ComandaClientType,
+  ConsumptionKind,
+  ConsumptionSector,
   GunsmithOrderStatus,
   SiteThemeId,
   StoreCategory,
@@ -33,7 +35,7 @@ const SESSION_SECRET =
 
 const ADMIN_ENV_PASSCODE = (process.env.ADMIN_PASSCODE || '').trim();
 
-app.use(express.json({ limit: '5mb' }));
+app.use(express.json({ limit: '25mb' }));
 
 // Security headers (iframe-friendly, no X-Frame-Options blocking AI Studio preview)
 app.use((_req, res, next) => {
@@ -41,6 +43,17 @@ app.use((_req, res, next) => {
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   next();
 });
+
+const UPLOAD_DIR = path.resolve(process.cwd(), 'data', 'uploads');
+fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+app.use(
+  '/uploads',
+  express.static(UPLOAD_DIR, {
+    dotfiles: 'deny',
+    index: false,
+    maxAge: '7d',
+  })
+);
 
 // ---- Token Helpers (HMAC-SHA256 signed Bearer tokens) ----
 interface SessionPayload {
@@ -133,8 +146,12 @@ function cleanUrl(val: unknown, fallback = ''): string {
   if (typeof val !== 'string') return fallback;
   const s = val.trim();
   if (!s) return fallback;
-  // Allow safe raster data URIs (JPEG, PNG, WebP) from admin photo uploads (never SVG)
-  if (/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(s) && s.length <= 1_500_000) {
+  // Allow safe raster image data URIs (JPEG, PNG, WebP) from uploads (never SVG)
+  if (/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(s) && s.length <= 2_500_000) {
+    return s;
+  }
+  // Allow safe video data URIs (MP4, WebM, OGG, QuickTime)
+  if (/^data:video\/(mp4|webm|ogg|quicktime);base64,[A-Za-z0-9+/=]+$/.test(s) && s.length <= 18_000_000) {
     return s;
   }
   const clipped = s.slice(0, 600);
@@ -146,6 +163,28 @@ function cleanUrl(val: unknown, fallback = ''): string {
     // ignore invalid URL
   }
   return fallback;
+}
+
+const ALLOWED_MEDIA_MIMES: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/jpg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'video/mp4': 'mp4',
+  'video/webm': 'webm',
+  'video/ogg': 'ogv',
+  'video/quicktime': 'mov',
+};
+
+function hasValidMediaSignature(buf: Buffer, mime: string): boolean {
+  if (buf.length < 12) return false;
+  if (mime === 'image/jpeg' || mime === 'image/jpg') return buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+  if (mime === 'image/png') return buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+  if (mime === 'image/webp') return buf.slice(0, 4).toString('ascii') === 'RIFF' && buf.slice(8, 12).toString('ascii') === 'WEBP';
+  if (mime === 'video/mp4' || mime === 'video/quicktime') return buf.slice(4, 8).toString('ascii') === 'ftyp';
+  if (mime === 'video/webm') return buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3;
+  if (mime === 'video/ogg') return buf.slice(0, 4).toString('ascii') === 'OggS';
+  return false;
 }
 
 function cleanNumber(val: unknown, min = 0, max = 10_000_000): number {
@@ -498,8 +537,8 @@ app.get('/api/portal/summary', requireAuth, (req: AuthedRequest, res) => {
   const user = req.authUser!;
   const isAdmin = user.roles.includes('administrador');
 
-  const canSeeUsers = hasAnyRole(user, ['recepcao', 'marketing', 'instrutor', 'armeiro']);
-  const canSeeAllComandas = hasAnyRole(user, ['recepcao', 'armeiro']);
+  const canSeeUsers = hasAnyRole(user, ['recepcao', 'marketing', 'instrutor', 'armeiro', 'venda']);
+  const canSeeAllComandas = hasAnyRole(user, ['recepcao', 'armeiro', 'venda']);
   const isInstructor = user.roles.includes('instrutor');
   const isFiliado = user.roles.includes('filiado');
 
@@ -546,12 +585,21 @@ app.get('/api/portal/summary', requireAuth, (req: AuthedRequest, res) => {
     ? db.documents
     : db.documents.filter((d) => d.filiadoId === user.id);
 
+  const stockEntries = isAdmin
+    ? db.stockEntries
+    : db.stockEntries.filter((entry) => {
+        if (entry.setor === 'estande' && user.roles.includes('instrutor')) return true;
+        if (entry.setor === 'armaria' && user.roles.includes('armeiro')) return true;
+        return false;
+      });
+
   res.json({
     user: toPublicUser(user),
     settings: db.settings,
     users: canSeeUsers ? db.users.map(toPublicUser) : [toPublicUser(user)],
     comandas,
     consumptionItems: hasAnyRole(user, ['instrutor', 'armeiro', 'recepcao']) ? db.consumptionItems : [],
+    stockEntries,
     storeProducts: hasAnyRole(user, ['venda', 'armeiro', 'recepcao']) ? db.storeProducts : [],
     calendarEvents: db.calendarEvents,
     courses: db.courses,
@@ -567,6 +615,51 @@ app.get('/api/portal/summary', requireAuth, (req: AuthedRequest, res) => {
     contactMessages: hasAnyRole(user, ['recepcao', 'marketing']) ? db.contactMessages : [],
   });
 });
+
+// =========================================================================
+// MEDIA UPLOAD (FOTOS & VÍDEOS — SERVER-SIDE STORAGE)
+// =========================================================================
+
+app.post(
+  '/api/uploads/media',
+  requireAuth,
+  requireRoles('marketing', 'recepcao', 'armeiro', 'instrutor', 'venda'),
+  (req: AuthedRequest, res) => {
+    const dataUrl = typeof req.body?.dataUrl === 'string' ? req.body.dataUrl.trim() : '';
+    const match = /^data:([a-z0-9/.-]+);base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl);
+    if (!match) {
+      res.status(400).json({ error: 'Arquivo de mídia inválido.' });
+      return;
+    }
+    const mime = match[1].toLowerCase();
+    const ext = ALLOWED_MEDIA_MIMES[mime];
+    if (!ext) {
+      res.status(400).json({ error: 'Formato não permitido. Envie JPG, PNG, WEBP, MP4, WEBM, OGG ou MOV.' });
+      return;
+    }
+    const buf = Buffer.from(match[2], 'base64');
+    if (buf.length === 0 || buf.length > 18 * 1024 * 1024) {
+      res.status(400).json({ error: 'O arquivo deve ter no máximo 18 MB.' });
+      return;
+    }
+    if (!hasValidMediaSignature(buf, mime)) {
+      res.status(400).json({ error: 'Conteúdo do arquivo não corresponde ao formato informado.' });
+      return;
+    }
+    const filename = `${Date.now()}-${crypto.randomUUID().slice(0, 12)}.${ext}`;
+    const targetPath = path.resolve(UPLOAD_DIR, filename);
+    if (!targetPath.startsWith(UPLOAD_DIR + path.sep)) {
+      res.status(400).json({ error: 'Caminho de arquivo inválido.' });
+      return;
+    }
+    fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+    fs.writeFileSync(targetPath, buf);
+    res.status(201).json({
+      url: `/uploads/${filename}`,
+      mediaType: mime.startsWith('video/') ? 'video' : 'image',
+    });
+  }
+);
 
 // =========================================================================
 // USERS & MULTI-ROLE MANAGEMENT
@@ -1395,30 +1488,76 @@ app.patch('/api/armaria/orders/:id/move', requireAuth, requireRoles('armeiro'), 
 });
 
 // =========================================================================
-// ITENS DE CONSUMO (ADMIN, INSTRUTOR, ARMEIRO, RECEPÇÃO)
+// MATERIAIS E SERVIÇOS — ESTANDE (INSTRUTOR) & ARMARIA (ARMEIRO) + ENTRADAS
 // =========================================================================
+
+function canManageConsumptionSector(user: StoredUser, setor: ConsumptionSector): boolean {
+  if (user.roles.includes('administrador')) return true;
+  if (setor === 'estande') return user.roles.includes('instrutor');
+  if (setor === 'armaria') return user.roles.includes('armeiro');
+  return false;
+}
 
 app.post(
   '/api/consumption-items',
   requireAuth,
-  requireRoles('instrutor', 'armeiro', 'recepcao'),
+  requireRoles('instrutor', 'armeiro'),
   (req: AuthedRequest, res) => {
     const db = loadDb();
+    const actor = req.authUser!;
     const nome = cleanStr(req.body?.nome, 140);
     if (!nome) {
-      res.status(400).json({ error: 'Informe o nome do produto de consumo.' });
+      res.status(400).json({ error: 'Informe o nome do material ou serviço.' });
       return;
     }
+
+    const defaultSector: ConsumptionSector =
+      actor.roles.includes('armeiro') && !actor.roles.includes('instrutor') && !actor.roles.includes('administrador')
+        ? 'armaria'
+        : 'estande';
+    const setor: ConsumptionSector =
+      req.body?.setor === 'armaria' || req.body?.setor === 'estande' ? req.body.setor : defaultSector;
+
+    if (!canManageConsumptionSector(actor, setor)) {
+      res.status(403).json({
+        error:
+          setor === 'armaria'
+            ? 'Apenas o Armeiro ou Administrador podem cadastrar produtos e serviços da Armaria.'
+            : 'Apenas Instrutores ou Administrador podem cadastrar produtos e serviços do Estande.',
+      });
+      return;
+    }
+
+    const tipoRegistro: ConsumptionKind =
+      req.body?.tipoRegistro === 'servico' || req.body?.tipoRegistro === 'consumo'
+        ? req.body.tipoRegistro
+        : req.body?.consumivel === false
+          ? 'servico'
+          : 'consumo';
+    const consumivel = tipoRegistro === 'consumo';
+
     const item = {
       id: `cit-${crypto.randomUUID().slice(0, 8)}`,
       nome,
+      setor,
+      tipoRegistro,
       valorSocio: cleanNumber(req.body?.valorSocio, 0),
       valorVisitante: cleanNumber(req.body?.valorVisitante, 0),
       valorConvidado: cleanNumber(req.body?.valorConvidado, 0),
-      estoque: cleanNumber(req.body?.estoque, 0, 1_000_000),
-      consumivel: Boolean(req.body?.consumivel),
-      categoria: cleanStr(req.body?.categoria, 60) || 'Geral',
-      createdBy: req.authUser!.nome,
+      estoque: Math.floor(cleanNumber(req.body?.estoque, 0, 1_000_000)),
+      consumivel,
+      categoria:
+        cleanStr(req.body?.categoria, 60) ||
+        (setor === 'armaria'
+          ? tipoRegistro === 'servico'
+            ? 'Serviço de Armaria'
+            : 'Insumos de Armaria'
+          : tipoRegistro === 'servico'
+            ? 'Serviço de Estande'
+            : 'Munição'),
+      fotoUrl: cleanUrl(req.body?.fotoUrl, '') || undefined,
+      descricao: cleanStr(req.body?.descricao, 500) || undefined,
+      createdBy: actor.nome,
     };
     db.consumptionItems.unshift(item);
     saveDb(db);
@@ -1429,32 +1568,131 @@ app.post(
 app.patch(
   '/api/consumption-items/:id',
   requireAuth,
-  requireRoles('instrutor', 'armeiro', 'recepcao'),
-  (req, res) => {
+  requireRoles('instrutor', 'armeiro'),
+  (req: AuthedRequest, res) => {
     const db = loadDb();
+    const actor = req.authUser!;
     const item = db.consumptionItems.find((i) => i.id === req.params.id);
     if (!item) {
-      res.status(404).json({ error: 'Item de consumo não encontrado.' });
+      res.status(404).json({ error: 'Material ou serviço não encontrado.' });
       return;
+    }
+    const currentSector: ConsumptionSector = item.setor === 'armaria' ? 'armaria' : 'estande';
+    if (!canManageConsumptionSector(actor, currentSector)) {
+      res.status(403).json({
+        error:
+          currentSector === 'armaria'
+            ? 'Apenas o Armeiro ou Administrador podem editar itens da Armaria.'
+            : 'Apenas Instrutores ou Administrador podem editar itens do Estande.',
+      });
+      return;
+    }
+    if (req.body?.setor === 'armaria' || req.body?.setor === 'estande') {
+      if (!canManageConsumptionSector(actor, req.body.setor)) {
+        res.status(403).json({ error: 'Você não possui permissão para mover este item para o setor selecionado.' });
+        return;
+      }
+      item.setor = req.body.setor;
     }
     if (typeof req.body?.nome === 'string' && req.body.nome.trim()) item.nome = cleanStr(req.body.nome, 140);
     if (typeof req.body?.categoria === 'string' && req.body.categoria.trim()) item.categoria = cleanStr(req.body.categoria, 60);
     if (req.body?.valorSocio !== undefined) item.valorSocio = cleanNumber(req.body.valorSocio, 0);
     if (req.body?.valorVisitante !== undefined) item.valorVisitante = cleanNumber(req.body.valorVisitante, 0);
     if (req.body?.valorConvidado !== undefined) item.valorConvidado = cleanNumber(req.body.valorConvidado, 0);
-    if (req.body?.estoque !== undefined) item.estoque = cleanNumber(req.body.estoque, 0, 1_000_000);
-    if (typeof req.body?.consumivel === 'boolean') item.consumivel = req.body.consumivel;
+    if (req.body?.estoque !== undefined) item.estoque = Math.floor(cleanNumber(req.body.estoque, 0, 1_000_000));
+    if (req.body?.tipoRegistro === 'consumo' || req.body?.tipoRegistro === 'servico') {
+      item.tipoRegistro = req.body.tipoRegistro;
+      item.consumivel = req.body.tipoRegistro === 'consumo';
+    } else if (typeof req.body?.consumivel === 'boolean') {
+      item.consumivel = req.body.consumivel;
+      item.tipoRegistro = req.body.consumivel ? 'consumo' : 'servico';
+    }
+    if (typeof req.body?.fotoUrl === 'string') {
+      item.fotoUrl = cleanUrl(req.body.fotoUrl, '') || undefined;
+    }
+    if (typeof req.body?.descricao === 'string') {
+      item.descricao = cleanStr(req.body.descricao, 500) || undefined;
+    }
     saveDb(db);
     res.json({ item });
+  }
+);
+
+app.post(
+  '/api/consumption-items/:id/stock-entries',
+  requireAuth,
+  requireRoles('instrutor', 'armeiro'),
+  (req: AuthedRequest, res) => {
+    const db = loadDb();
+    const actor = req.authUser!;
+    const item = db.consumptionItems.find((i) => i.id === req.params.id);
+    if (!item) {
+      res.status(404).json({ error: 'Produto não encontrado para entrada de estoque.' });
+      return;
+    }
+    const sector: ConsumptionSector = item.setor === 'armaria' ? 'armaria' : 'estande';
+    if (!canManageConsumptionSector(actor, sector)) {
+      res.status(403).json({
+        error:
+          sector === 'armaria'
+            ? 'Apenas o Armeiro ou Administrador podem dar entrada em itens da Armaria.'
+            : 'Apenas Instrutores ou Administrador podem dar entrada em itens do Estande.',
+      });
+      return;
+    }
+    const quantidade = Math.floor(Number(req.body?.quantidade));
+    if (!Number.isFinite(quantidade) || quantidade < 1 || quantidade > 100_000) {
+      res.status(400).json({ error: 'Informe uma quantidade válida (mínimo 1) para dar entrada no estoque.' });
+      return;
+    }
+
+    const estoqueAnterior = Number(item.estoque) || 0;
+    const estoqueNovo = estoqueAnterior + quantidade;
+    item.estoque = estoqueNovo;
+
+    const now = new Date();
+    const brNow = new Date(now.getTime() - 3 * 60 * 60 * 1000); // America/Sao_Paulo UTC-3
+    const data = brNow.toISOString().slice(0, 10);
+    const hora = brNow.toISOString().slice(11, 19);
+
+    const entry = {
+      id: `ste-${crypto.randomUUID().slice(0, 8)}`,
+      itemId: item.id,
+      itemNome: item.nome,
+      setor: sector,
+      quantidade,
+      estoqueAnterior,
+      estoqueNovo,
+      data,
+      hora,
+      observacao: cleanStr(req.body?.observacao, 240) || undefined,
+      usuarioId: actor.id,
+      usuarioNome: actor.nome,
+      createdAt: now.toISOString(),
+    };
+    db.stockEntries.unshift(entry);
+    saveDb(db);
+    res.status(201).json({ entry, item });
   }
 );
 
 app.delete(
   '/api/consumption-items/:id',
   requireAuth,
-  requireRoles('instrutor', 'armeiro', 'recepcao'),
-  (req, res) => {
+  requireRoles('instrutor', 'armeiro'),
+  (req: AuthedRequest, res) => {
     const db = loadDb();
+    const actor = req.authUser!;
+    const item = db.consumptionItems.find((i) => i.id === req.params.id);
+    if (!item) {
+      res.status(404).json({ error: 'Item não encontrado.' });
+      return;
+    }
+    const sector: ConsumptionSector = item.setor === 'armaria' ? 'armaria' : 'estande';
+    if (!canManageConsumptionSector(actor, sector)) {
+      res.status(403).json({ error: 'Sem permissão para excluir itens deste setor.' });
+      return;
+    }
     db.consumptionItems = db.consumptionItems.filter((i) => i.id !== req.params.id);
     saveDb(db);
     res.json({ ok: true });
@@ -1587,7 +1825,7 @@ app.post('/api/comandas/:id/release', requireAuth, requireRoles('instrutor', 're
 app.post(
   '/api/comandas/:id/items',
   requireAuth,
-  requireRoles('instrutor', 'recepcao', 'armeiro'),
+  requireRoles('instrutor', 'recepcao', 'armeiro', 'venda'),
   (req: AuthedRequest, res) => {
     const db = loadDb();
     const comanda = db.comandas.find((c) => c.id === req.params.id);
@@ -1600,7 +1838,8 @@ app.post(
       return;
     }
     const actor = req.authUser!;
-    const canBypassInstructorLock = hasAnyRole(actor, ['recepcao', 'armeiro']);
+    const isAdmin = actor.roles.includes('administrador');
+    const canBypassInstructorLock = hasAnyRole(actor, ['recepcao', 'armeiro', 'venda']);
     if (
       comanda.assignedInstructorId &&
       comanda.assignedInstructorId !== actor.id &&
@@ -1619,6 +1858,22 @@ app.post(
         res.status(404).json({ error: 'Produto, peça ou serviço da loja/armaria não encontrado.' });
         return;
       }
+      const isArmariaStoreItem =
+        product.categoria === 'Serviços de Armaria' || product.categoria === 'Peças de Armaria';
+      const canBillStoreItem =
+        isAdmin ||
+        actor.roles.includes('venda') ||
+        actor.roles.includes('recepcao') ||
+        (actor.roles.includes('armeiro') && isArmariaStoreItem);
+
+      if (!canBillStoreItem) {
+        res.status(403).json({
+          error:
+            'Apenas Venda, Recepção ou Administrador podem lançar produtos da Loja Online na comanda (e Armeiro para peças/serviços de armaria).',
+        });
+        return;
+      }
+
       const isService = product.categoria === 'Serviços de Armaria';
       if (!isService && product.estoque < quantidade) {
         res.status(400).json({ error: `Estoque insuficiente para ${product.nome} (disponível: ${product.estoque}).` });
@@ -1651,12 +1906,36 @@ app.post(
       return;
     }
 
-    const item = db.consumptionItems.find((i) => i.id === req.body?.consumptionItemId);
-    if (!item) {
-      res.status(404).json({ error: 'Produto de consumo não encontrado.' });
+    // Consumption / Service item (Estande or Armaria)
+    if (!hasAnyRole(actor, ['instrutor', 'armeiro', 'recepcao'])) {
+      res.status(403).json({
+        error: 'Seu perfil pode lançar apenas produtos do estoque da Loja Online na comanda.',
+      });
       return;
     }
-    if (item.consumivel && item.estoque < quantidade) {
+
+    const item = db.consumptionItems.find((i) => i.id === req.body?.consumptionItemId);
+    if (!item) {
+      res.status(404).json({ error: 'Produto ou serviço não encontrado.' });
+      return;
+    }
+
+    const itemSector: ConsumptionSector = item.setor === 'armaria' ? 'armaria' : 'estande';
+    // Instrutor (without admin/armeiro/recepcao) is strictly restricted to Estande items!
+    const isPureInstructor =
+      !isAdmin &&
+      actor.roles.includes('instrutor') &&
+      !actor.roles.includes('armeiro') &&
+      !actor.roles.includes('recepcao');
+    if (isPureInstructor && itemSector !== 'estande') {
+      res.status(403).json({
+        error: 'Instrutores podem lançar apenas produtos e serviços do Estande na comanda.',
+      });
+      return;
+    }
+
+    const isStockTracked = item.tipoRegistro === 'consumo' || item.consumivel;
+    if (isStockTracked && item.estoque < quantidade) {
       res.status(400).json({ error: `Estoque insuficiente para ${item.nome} (disponível: ${item.estoque}).` });
       return;
     }
@@ -1670,16 +1949,17 @@ app.post(
           : item.valorVisitante;
 
     const subtotal = Number((valorUnitario * quantidade).toFixed(2));
-    if (item.consumivel) {
-      item.estoque -= quantidade;
+    if (isStockTracked) {
+      item.estoque = Math.max(0, item.estoque - quantidade);
     }
 
-    // Auto-assign instructor ONLY if unclaimed and actor is purely instructor (not armeiro/recepcao operating independently)
+    // Auto-assign instructor ONLY if unclaimed and actor is purely instructor (not armeiro/recepcao/venda operating independently)
     if (
       !comanda.assignedInstructorId &&
       actor.roles.includes('instrutor') &&
       !actor.roles.includes('armeiro') &&
-      !actor.roles.includes('recepcao')
+      !actor.roles.includes('recepcao') &&
+      !actor.roles.includes('venda')
     ) {
       comanda.assignedInstructorId = actor.id;
       comanda.assignedInstructorName = actor.nome;
@@ -1695,7 +1975,7 @@ app.post(
       quantidade,
       valorUnitario,
       subtotal,
-      consumivel: item.consumivel,
+      consumivel: isStockTracked,
       addedByUserId: actor.id,
       addedByName: actor.nome,
       addedAt: new Date().toISOString(),
@@ -2025,13 +2305,13 @@ app.get('/api/admin/mysql-script', requireAuth, requireRoles('administrador'), (
 });
 
 app.get('/api/admin/mysql-migration-script', requireAuth, requireRoles('administrador'), (_req, res) => {
-  const sqlFile = path.resolve(process.cwd(), 'database', 'migracao_permissoes_armaria_comandas.sql');
+  const sqlFile = path.resolve(process.cwd(), 'database', 'migracao_materiais_estoque_videos.sql');
   if (!fs.existsSync(sqlFile)) {
     res.status(404).json({ error: 'Arquivo de migração SQL não encontrado.' });
     return;
   }
   const content = fs.readFileSync(sqlFile, 'utf-8');
-  res.json({ filename: 'migracao_permissoes_armaria_comandas.sql', sql: content });
+  res.json({ filename: 'migracao_materiais_estoque_videos.sql', sql: content });
 });
 
 app.get('/api/admin/env-template', requireAuth, requireRoles('administrador'), (_req, res) => {

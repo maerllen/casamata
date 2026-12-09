@@ -265,16 +265,39 @@ export interface GunsmithOrder {
   createdAt: string;
 }
 
+export type ConsumptionSector = 'estande' | 'armaria';
+export type ConsumptionKind = 'consumo' | 'servico';
+
 export interface ConsumptionItem {
   id: string;
   nome: string;
+  setor: ConsumptionSector; // 'estande' = gerido por Instrutor; 'armaria' = gerido por Armeiro
+  tipoRegistro: ConsumptionKind; // 'consumo' = produto/insumo com estoque; 'servico' = serviço
   valorSocio: number;
   valorVisitante: number;
   valorConvidado: number;
   estoque: number;
-  consumivel: boolean; // true = material de consumo, false = não consumível
+  consumivel: boolean; // true = material de consumo (reduz estoque), false = serviço/locação
   categoria: string;
+  fotoUrl?: string;
+  descricao?: string;
   createdBy: string;
+}
+
+export interface StockEntry {
+  id: string;
+  itemId: string;
+  itemNome: string;
+  setor: ConsumptionSector;
+  quantidade: number;
+  estoqueAnterior: number;
+  estoqueNovo: number;
+  data: string; // YYYY-MM-DD
+  hora: string; // HH:MM:SS
+  observacao?: string;
+  usuarioId: string;
+  usuarioNome: string;
+  createdAt: string;
 }
 
 export type ComandaClientType = 'filiado' | 'visitante' | 'convidado';

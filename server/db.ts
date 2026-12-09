@@ -22,6 +22,7 @@ import type {
   MemberDocument,
   NewsletterSubscriber,
   SiteSettings,
+  StockEntry,
   StoreProduct,
   SupportTicket,
   UserPublic,
@@ -45,6 +46,7 @@ export interface CasamataDatabase {
   gunsmithSchedules: GunsmithSchedule[];
   gunsmithOrders: GunsmithOrder[];
   consumptionItems: ConsumptionItem[];
+  stockEntries: StockEntry[];
   comandas: Comanda[];
   competitionResults: CompetitionResult[];
   habitualidades: Habitualidade[];
@@ -167,6 +169,23 @@ function normalizeDatabase(db: CasamataDatabase): CasamataDatabase {
         ? db.settings.infrastructureSpaces
         : defaults.infrastructureSpaces,
   };
+  if (Array.isArray(db.consumptionItems)) {
+    db.consumptionItems = db.consumptionItems.map((item) => ({
+      ...item,
+      setor: item.setor === 'armaria' ? 'armaria' : 'estande',
+      tipoRegistro:
+        item.tipoRegistro === 'consumo' || item.tipoRegistro === 'servico'
+          ? item.tipoRegistro
+          : item.consumivel
+            ? 'consumo'
+            : 'servico',
+    }));
+  } else {
+    db.consumptionItems = [];
+  }
+  if (!Array.isArray(db.stockEntries)) {
+    db.stockEntries = [];
+  }
   return db;
 }
 
@@ -664,6 +683,8 @@ function createSeedDatabase(): CasamataDatabase {
       {
         id: 'cit-1',
         nome: 'Munição 9x19mm Recarregada',
+        setor: 'estande',
+        tipoRegistro: 'consumo',
         valorSocio: 5.5,
         valorVisitante: 6.5,
         valorConvidado: 5.5,
@@ -675,6 +696,8 @@ function createSeedDatabase(): CasamataDatabase {
       {
         id: 'cit-2',
         nome: 'Munição .380 ACP Recarregada',
+        setor: 'estande',
+        tipoRegistro: 'consumo',
         valorSocio: 5.2,
         valorVisitante: 6.2,
         valorConvidado: 5.2,
@@ -686,6 +709,8 @@ function createSeedDatabase(): CasamataDatabase {
       {
         id: 'cit-3',
         nome: 'Munição .38 SPL Recarregada',
+        setor: 'estande',
+        tipoRegistro: 'consumo',
         valorSocio: 5.0,
         valorVisitante: 6.0,
         valorConvidado: 5.0,
@@ -697,6 +722,8 @@ function createSeedDatabase(): CasamataDatabase {
       {
         id: 'cit-4',
         nome: 'Alvo Oficial 4 Cores / IPSC Papelão',
+        setor: 'estande',
+        tipoRegistro: 'consumo',
         valorSocio: 8.0,
         valorVisitante: 12.0,
         valorConvidado: 10.0,
@@ -708,17 +735,21 @@ function createSeedDatabase(): CasamataDatabase {
       {
         id: 'cit-5',
         nome: 'Locação de Pistola do Clube (por sessão)',
+        setor: 'estande',
+        tipoRegistro: 'servico',
         valorSocio: 40.0,
         valorVisitante: 90.0,
         valorConvidado: 60.0,
         estoque: 14,
         consumivel: false,
         categoria: 'Equipamento / Locação',
-        createdBy: 'Armaria Casamata',
+        createdBy: 'Instrutor Casamata',
       },
       {
         id: 'cit-6',
         nome: 'Kit Proteção (Abafador + Óculos Balístico)',
+        setor: 'estande',
+        tipoRegistro: 'servico',
         valorSocio: 0,
         valorVisitante: 25.0,
         valorConvidado: 15.0,
@@ -730,6 +761,8 @@ function createSeedDatabase(): CasamataDatabase {
       {
         id: 'cit-7',
         nome: 'Diária de Pista / Estande',
+        setor: 'estande',
+        tipoRegistro: 'servico',
         valorSocio: 0,
         valorVisitante: 120.0,
         valorConvidado: 60.0,
@@ -738,7 +771,38 @@ function createSeedDatabase(): CasamataDatabase {
         categoria: 'Pista',
         createdBy: 'Diretoria Casamata',
       },
+      {
+        id: 'cit-8',
+        nome: 'Kit Limpeza e Lubrificação Técnica (Insumos Armaria)',
+        setor: 'armaria',
+        tipoRegistro: 'consumo',
+        valorSocio: 65.0,
+        valorVisitante: 85.0,
+        valorConvidado: 75.0,
+        estoque: 40,
+        consumivel: true,
+        categoria: 'Insumos de Armaria',
+        fotoUrl: '/src/assets/images/armaria_bancada_servico_1796825526444.jpg',
+        descricao: 'Solvente, óleo lubrificante sintético e escovas consumíveis aplicadas na bancada.',
+        createdBy: 'Roberto Nogueira (Armaria)',
+      },
+      {
+        id: 'cit-9',
+        nome: 'Limpeza Completa & Inspeção de Bancada',
+        setor: 'armaria',
+        tipoRegistro: 'servico',
+        valorSocio: 120.0,
+        valorVisitante: 160.0,
+        valorConvidado: 140.0,
+        estoque: 999,
+        consumivel: false,
+        categoria: 'Serviço de Armaria',
+        fotoUrl: '/src/assets/images/armaria_bancada_servico_1796825526444.jpg',
+        descricao: 'Desmontagem de 2º escalão, limpeza em cuba ultrassônica e inspeção funcional.',
+        createdBy: 'Roberto Nogueira (Armaria)',
+      },
     ],
+    stockEntries: [],
     comandas: [
       {
         id: 'cmd-1',

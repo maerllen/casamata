@@ -5,6 +5,8 @@ import type {
   ComandaClientType,
   CompetitionResult,
   ConsumptionItem,
+  ConsumptionKind,
+  ConsumptionSector,
   ContactMessage,
   Course,
   CourseEnrollment,
@@ -18,6 +20,7 @@ import type {
   NewsletterSubscriber,
   SiteSettings,
   SiteThemeId,
+  StockEntry,
   StoreCategory,
   StoreProduct,
   SupportTicket,
@@ -42,6 +45,7 @@ interface LocalDatabase {
   gunsmithSchedules: GunsmithSchedule[];
   gunsmithOrders: GunsmithOrder[];
   consumptionItems: ConsumptionItem[];
+  stockEntries: StockEntry[];
   comandas: Comanda[];
   competitionResults: CompetitionResult[];
   habitualidades: Habitualidade[];
@@ -188,6 +192,23 @@ function normalizeStaticDb(db: LocalDatabase): LocalDatabase {
         ? db.settings.infrastructureSpaces
         : defaults.infrastructureSpaces,
   };
+  if (Array.isArray(db.consumptionItems)) {
+    db.consumptionItems = db.consumptionItems.map((item) => ({
+      ...item,
+      setor: item.setor === 'armaria' ? 'armaria' : 'estande',
+      tipoRegistro:
+        item.tipoRegistro === 'consumo' || item.tipoRegistro === 'servico'
+          ? item.tipoRegistro
+          : item.consumivel
+            ? 'consumo'
+            : 'servico',
+    }));
+  } else {
+    db.consumptionItems = [];
+  }
+  if (!Array.isArray(db.stockEntries)) {
+    db.stockEntries = [];
+  }
   return db;
 }
 
@@ -685,6 +706,8 @@ function createInitialStaticDb(): LocalDatabase {
       {
         id: 'cit-1',
         nome: 'Munição 9x19mm Recarregada',
+        setor: 'estande',
+        tipoRegistro: 'consumo',
         valorSocio: 5.5,
         valorVisitante: 6.5,
         valorConvidado: 5.5,
@@ -696,6 +719,8 @@ function createInitialStaticDb(): LocalDatabase {
       {
         id: 'cit-2',
         nome: 'Munição .380 ACP Recarregada',
+        setor: 'estande',
+        tipoRegistro: 'consumo',
         valorSocio: 5.2,
         valorVisitante: 6.2,
         valorConvidado: 5.2,
@@ -707,6 +732,8 @@ function createInitialStaticDb(): LocalDatabase {
       {
         id: 'cit-3',
         nome: 'Munição .38 SPL Recarregada',
+        setor: 'estande',
+        tipoRegistro: 'consumo',
         valorSocio: 5.0,
         valorVisitante: 6.0,
         valorConvidado: 5.0,
@@ -718,6 +745,8 @@ function createInitialStaticDb(): LocalDatabase {
       {
         id: 'cit-4',
         nome: 'Alvo Oficial 4 Cores / IPSC Papelão',
+        setor: 'estande',
+        tipoRegistro: 'consumo',
         valorSocio: 8.0,
         valorVisitante: 12.0,
         valorConvidado: 10.0,
@@ -729,17 +758,21 @@ function createInitialStaticDb(): LocalDatabase {
       {
         id: 'cit-5',
         nome: 'Locação de Pistola do Clube (por sessão)',
+        setor: 'estande',
+        tipoRegistro: 'servico',
         valorSocio: 40.0,
         valorVisitante: 90.0,
         valorConvidado: 60.0,
         estoque: 14,
         consumivel: false,
         categoria: 'Equipamento / Locação',
-        createdBy: 'Armaria Casamata',
+        createdBy: 'Instrutor Casamata',
       },
       {
         id: 'cit-6',
         nome: 'Kit Proteção (Abafador + Óculos Balístico)',
+        setor: 'estande',
+        tipoRegistro: 'servico',
         valorSocio: 0,
         valorVisitante: 25.0,
         valorConvidado: 15.0,
@@ -751,6 +784,8 @@ function createInitialStaticDb(): LocalDatabase {
       {
         id: 'cit-7',
         nome: 'Diária de Pista / Estande',
+        setor: 'estande',
+        tipoRegistro: 'servico',
         valorSocio: 0,
         valorVisitante: 120.0,
         valorConvidado: 60.0,
@@ -759,7 +794,38 @@ function createInitialStaticDb(): LocalDatabase {
         categoria: 'Pista',
         createdBy: 'Diretoria Casamata',
       },
+      {
+        id: 'cit-8',
+        nome: 'Kit Limpeza e Lubrificação Técnica (Insumos Armaria)',
+        setor: 'armaria',
+        tipoRegistro: 'consumo',
+        valorSocio: 65.0,
+        valorVisitante: 85.0,
+        valorConvidado: 75.0,
+        estoque: 40,
+        consumivel: true,
+        categoria: 'Insumos de Armaria',
+        fotoUrl: '/src/assets/images/armaria_bancada_servico_1796825526444.jpg',
+        descricao: 'Solvente, óleo lubrificante sintético e escovas consumíveis aplicadas na bancada.',
+        createdBy: 'Roberto Nogueira (Armaria)',
+      },
+      {
+        id: 'cit-9',
+        nome: 'Limpeza Completa & Inspeção de Bancada',
+        setor: 'armaria',
+        tipoRegistro: 'servico',
+        valorSocio: 120.0,
+        valorVisitante: 160.0,
+        valorConvidado: 140.0,
+        estoque: 999,
+        consumivel: false,
+        categoria: 'Serviço de Armaria',
+        fotoUrl: '/src/assets/images/armaria_bancada_servico_1796825526444.jpg',
+        descricao: 'Desmontagem de 2º escalão, limpeza em cuba ultrassônica e inspeção funcional.',
+        createdBy: 'Roberto Nogueira (Armaria)',
+      },
     ],
+    stockEntries: [],
     comandas: [
       {
         id: 'cmd-1',
@@ -1175,8 +1241,8 @@ export async function handleStaticFallbackRequest<T>(
   if (method === 'GET' && path === '/api/portal/summary') {
     const user = getAuthedUser(db);
     const isAdmin = user.roles.includes('administrador');
-    const canSeeUsers = hasAnyRole(user, ['recepcao', 'marketing', 'instrutor', 'armeiro']);
-    const canSeeAllComandas = hasAnyRole(user, ['recepcao', 'armeiro']);
+    const canSeeUsers = hasAnyRole(user, ['recepcao', 'marketing', 'instrutor', 'armeiro', 'venda']);
+    const canSeeAllComandas = hasAnyRole(user, ['recepcao', 'armeiro', 'venda']);
     let comandas: Comanda[] = [];
     if (isAdmin || canSeeAllComandas) {
       comandas = db.comandas;
@@ -1195,12 +1261,20 @@ export async function handleStaticFallbackRequest<T>(
         }
       }
     }
+    const stockEntries = isAdmin
+      ? db.stockEntries
+      : db.stockEntries.filter((e) => {
+          if (e.setor === 'estande' && user.roles.includes('instrutor')) return true;
+          if (e.setor === 'armaria' && user.roles.includes('armeiro')) return true;
+          return false;
+        });
     return {
       user: toPublicUser(user),
       settings: db.settings,
       users: canSeeUsers ? db.users.map(toPublicUser) : [toPublicUser(user)],
       comandas,
       consumptionItems: hasAnyRole(user, ['instrutor', 'armeiro', 'recepcao']) ? db.consumptionItems : [],
+      stockEntries,
       storeProducts: hasAnyRole(user, ['venda', 'armeiro', 'recepcao']) ? db.storeProducts : [],
       calendarEvents: db.calendarEvents,
       courses: db.courses,
@@ -1222,6 +1296,19 @@ export async function handleStaticFallbackRequest<T>(
         ? db.documents
         : db.documents.filter((d) => d.filiadoId === user.id),
       contactMessages: hasAnyRole(user, ['recepcao', 'marketing']) ? db.contactMessages : [],
+    } as T;
+  }
+
+  // MEDIA UPLOAD FALLBACK
+  if (method === 'POST' && path === '/api/uploads/media') {
+    getAuthedUser(db);
+    const dataUrl = typeof body.dataUrl === 'string' ? body.dataUrl.trim() : '';
+    if (!/^data:(image\/(jpeg|jpg|png|webp)|video\/(mp4|webm|ogg|quicktime));base64,/.test(dataUrl)) {
+      throw new Error('Formato não suportado. Envie JPG, PNG, WEBP, MP4, WEBM, OGG ou MOV.');
+    }
+    return {
+      url: dataUrl,
+      mediaType: dataUrl.startsWith('data:video/') ? 'video' : 'image',
     } as T;
   }
 
@@ -1642,18 +1729,41 @@ export async function handleStaticFallbackRequest<T>(
     return { ok: true } as T;
   }
 
-  // CONSUMPTION ITEMS
+  // CONSUMPTION ITEMS & STOCK ENTRIES
   if (method === 'POST' && path === '/api/consumption-items') {
     const actor = getAuthedUser(db);
+    const defaultSector: ConsumptionSector =
+      actor.roles.includes('armeiro') && !actor.roles.includes('instrutor') && !actor.roles.includes('administrador')
+        ? 'armaria'
+        : 'estande';
+    const setor: ConsumptionSector =
+      body.setor === 'armaria' || body.setor === 'estande' ? body.setor : defaultSector;
+    if (
+      !actor.roles.includes('administrador') &&
+      ((setor === 'armaria' && !actor.roles.includes('armeiro')) ||
+        (setor === 'estande' && !actor.roles.includes('instrutor')))
+    ) {
+      throw new Error('Sem permissão para cadastrar materiais ou serviços neste setor.');
+    }
+    const tipoRegistro: ConsumptionKind =
+      body.tipoRegistro === 'servico' || body.tipoRegistro === 'consumo'
+        ? body.tipoRegistro
+        : body.consumivel === false
+          ? 'servico'
+          : 'consumo';
     const item: ConsumptionItem = {
       id: makeId('cit'),
       nome: String(body.nome || '').trim(),
+      setor,
+      tipoRegistro,
       valorSocio: Number(body.valorSocio) || 0,
       valorVisitante: Number(body.valorVisitante) || 0,
       valorConvidado: Number(body.valorConvidado) || 0,
-      estoque: Number(body.estoque) || 0,
-      consumivel: Boolean(body.consumivel),
+      estoque: Math.floor(Number(body.estoque) || 0),
+      consumivel: tipoRegistro === 'consumo',
       categoria: String(body.categoria || 'Geral'),
+      fotoUrl: typeof body.fotoUrl === 'string' && body.fotoUrl.trim() ? body.fotoUrl.trim() : undefined,
+      descricao: typeof body.descricao === 'string' && body.descricao.trim() ? body.descricao.trim() : undefined,
       createdBy: actor.nome,
     };
     db.consumptionItems.unshift(item);
@@ -1661,25 +1771,92 @@ export async function handleStaticFallbackRequest<T>(
     return { item } as T;
   }
 
+  if (method === 'POST' && /^\/api\/consumption-items\/[^/]+\/stock-entries$/.test(path)) {
+    const actor = getAuthedUser(db);
+    const id = path.split('/')[3];
+    const item = db.consumptionItems.find((i) => i.id === id);
+    if (!item) throw new Error('Produto não encontrado.');
+    const setor: ConsumptionSector = item.setor === 'armaria' ? 'armaria' : 'estande';
+    if (
+      !actor.roles.includes('administrador') &&
+      ((setor === 'armaria' && !actor.roles.includes('armeiro')) ||
+        (setor === 'estande' && !actor.roles.includes('instrutor')))
+    ) {
+      throw new Error('Sem permissão para dar entrada no estoque deste setor.');
+    }
+    const quantidade = Math.floor(Number(body.quantidade) || 0);
+    if (quantidade < 1) throw new Error('Informe uma quantidade mínima de 1.');
+    const estoqueAnterior = Number(item.estoque) || 0;
+    const estoqueNovo = estoqueAnterior + quantidade;
+    item.estoque = estoqueNovo;
+    const now = new Date();
+    const brNow = new Date(now.getTime() - 3 * 60 * 60 * 1000);
+    const entry: StockEntry = {
+      id: makeId('ste'),
+      itemId: item.id,
+      itemNome: item.nome,
+      setor,
+      quantidade,
+      estoqueAnterior,
+      estoqueNovo,
+      data: brNow.toISOString().slice(0, 10),
+      hora: brNow.toISOString().slice(11, 19),
+      observacao: typeof body.observacao === 'string' && body.observacao.trim() ? body.observacao.trim() : undefined,
+      usuarioId: actor.id,
+      usuarioNome: actor.nome,
+      createdAt: now.toISOString(),
+    };
+    db.stockEntries.unshift(entry);
+    saveStaticDb(db);
+    return { entry, item } as T;
+  }
+
   if (method === 'PATCH' && path.startsWith('/api/consumption-items/')) {
-    getAuthedUser(db);
+    const actor = getAuthedUser(db);
     const id = path.slice('/api/consumption-items/'.length);
     const item = db.consumptionItems.find((i) => i.id === id);
-    if (!item) throw new Error('Item de consumo não encontrado.');
+    if (!item) throw new Error('Material ou serviço não encontrado.');
+    const setor: ConsumptionSector = item.setor === 'armaria' ? 'armaria' : 'estande';
+    if (
+      !actor.roles.includes('administrador') &&
+      ((setor === 'armaria' && !actor.roles.includes('armeiro')) ||
+        (setor === 'estande' && !actor.roles.includes('instrutor')))
+    ) {
+      throw new Error('Sem permissão para editar itens deste setor.');
+    }
+    if (body.setor === 'armaria' || body.setor === 'estande') item.setor = body.setor;
     if (typeof body.nome === 'string' && body.nome.trim()) item.nome = body.nome.trim();
     if (typeof body.categoria === 'string' && body.categoria.trim()) item.categoria = body.categoria.trim();
     if (body.valorSocio !== undefined) item.valorSocio = Number(body.valorSocio) || 0;
     if (body.valorVisitante !== undefined) item.valorVisitante = Number(body.valorVisitante) || 0;
     if (body.valorConvidado !== undefined) item.valorConvidado = Number(body.valorConvidado) || 0;
-    if (body.estoque !== undefined) item.estoque = Number(body.estoque) || 0;
-    if (typeof body.consumivel === 'boolean') item.consumivel = body.consumivel;
+    if (body.estoque !== undefined) item.estoque = Math.floor(Number(body.estoque) || 0);
+    if (body.tipoRegistro === 'consumo' || body.tipoRegistro === 'servico') {
+      item.tipoRegistro = body.tipoRegistro;
+      item.consumivel = body.tipoRegistro === 'consumo';
+    } else if (typeof body.consumivel === 'boolean') {
+      item.consumivel = body.consumivel;
+      item.tipoRegistro = body.consumivel ? 'consumo' : 'servico';
+    }
+    if (typeof body.fotoUrl === 'string') item.fotoUrl = body.fotoUrl.trim() || undefined;
+    if (typeof body.descricao === 'string') item.descricao = body.descricao.trim() || undefined;
     saveStaticDb(db);
     return { item } as T;
   }
 
   if (method === 'DELETE' && path.startsWith('/api/consumption-items/')) {
-    getAuthedUser(db);
+    const actor = getAuthedUser(db);
     const id = path.slice('/api/consumption-items/'.length);
+    const item = db.consumptionItems.find((i) => i.id === id);
+    if (item && !actor.roles.includes('administrador')) {
+      const setor: ConsumptionSector = item.setor === 'armaria' ? 'armaria' : 'estande';
+      if (
+        (setor === 'armaria' && !actor.roles.includes('armeiro')) ||
+        (setor === 'estande' && !actor.roles.includes('instrutor'))
+      ) {
+        throw new Error('Sem permissão para excluir itens deste setor.');
+      }
+    }
     db.consumptionItems = db.consumptionItems.filter((i) => i.id !== id);
     saveStaticDb(db);
     return { ok: true } as T;
@@ -1716,6 +1893,7 @@ export async function handleStaticFallbackRequest<T>(
 
   if (method === 'POST' && /^\/api\/comandas\/[^/]+\/(claim|release|items|close)$/.test(path)) {
     const actor = getAuthedUser(db);
+    const isAdmin = actor.roles.includes('administrador');
     const [, , , id, action] = path.split('/');
     const comanda = db.comandas.find((c) => c.id === id);
     if (!comanda) throw new Error('Comanda não encontrada.');
@@ -1735,7 +1913,20 @@ export async function handleStaticFallbackRequest<T>(
       if (storeProductId) {
         const product = db.storeProducts.find((p) => p.id === storeProductId);
         if (!product) throw new Error('Produto, peça ou serviço não encontrado.');
+        const isArmariaStoreItem =
+          product.categoria === 'Serviços de Armaria' || product.categoria === 'Peças de Armaria';
+        if (
+          !isAdmin &&
+          !actor.roles.includes('venda') &&
+          !actor.roles.includes('recepcao') &&
+          !(actor.roles.includes('armeiro') && isArmariaStoreItem)
+        ) {
+          throw new Error('Sem permissão para lançar este produto da loja online.');
+        }
         const isService = product.categoria === 'Serviços de Armaria';
+        if (!isService && product.estoque < quantidade) {
+          throw new Error(`Estoque insuficiente para ${product.nome} (disponível: ${product.estoque}).`);
+        }
         const valorUnitario =
           product.precoPromocional && product.precoPromocional > 0 ? product.precoPromocional : product.preco;
         const subtotal = Number((valorUnitario * quantidade).toFixed(2));
@@ -1756,8 +1947,23 @@ export async function handleStaticFallbackRequest<T>(
         });
         comanda.total = Number(comanda.items.reduce((acc, l) => acc + l.subtotal, 0).toFixed(2));
       } else {
+        if (!hasAnyRole(actor, ['instrutor', 'armeiro', 'recepcao'])) {
+          throw new Error('Seu perfil só pode lançar produtos da Loja Online na comanda.');
+        }
         const item = db.consumptionItems.find((i) => i.id === body.consumptionItemId);
-        if (!item) throw new Error('Produto de consumo não encontrado.');
+        if (!item) throw new Error('Produto ou serviço não encontrado.');
+        const isPureInstructor =
+          !isAdmin &&
+          actor.roles.includes('instrutor') &&
+          !actor.roles.includes('armeiro') &&
+          !actor.roles.includes('recepcao');
+        if (isPureInstructor && item.setor !== 'estande') {
+          throw new Error('Instrutores podem lançar apenas produtos e serviços do Estande.');
+        }
+        const isStockTracked = item.tipoRegistro === 'consumo' || item.consumivel;
+        if (isStockTracked && item.estoque < quantidade) {
+          throw new Error(`Estoque insuficiente para ${item.nome} (disponível: ${item.estoque}).`);
+        }
         const valorUnitario =
           comanda.clientType === 'filiado'
             ? item.valorSocio
@@ -1765,7 +1971,7 @@ export async function handleStaticFallbackRequest<T>(
               ? item.valorConvidado
               : item.valorVisitante;
         const subtotal = Number((valorUnitario * quantidade).toFixed(2));
-        if (item.consumivel) item.estoque = Math.max(0, item.estoque - quantidade);
+        if (isStockTracked) item.estoque = Math.max(0, item.estoque - quantidade);
         comanda.items.push({
           id: makeId('cli'),
           consumptionItemId: item.id,
@@ -1774,7 +1980,7 @@ export async function handleStaticFallbackRequest<T>(
           quantidade,
           valorUnitario,
           subtotal,
-          consumivel: item.consumivel,
+          consumivel: isStockTracked,
           addedByUserId: actor.id,
           addedByName: actor.nome,
           addedAt: new Date().toISOString(),
