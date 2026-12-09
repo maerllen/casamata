@@ -1,6 +1,7 @@
 export type UserRole =
   | 'administrador'
   | 'filiado'
+  | 'consumidor'
   | 'venda'
   | 'marketing'
   | 'recepcao'
@@ -10,6 +11,7 @@ export type UserRole =
 export const ALL_ROLES: { id: UserRole; label: string; description: string }[] = [
   { id: 'administrador', label: 'Administrador', description: 'Acesso irrestrito a todos os módulos, imagens e dados do site e sistema' },
   { id: 'filiado', label: 'Filiado', description: 'Perfil, resultados, habitualidades, chamados, documentos, convidados e comanda em tempo real' },
+  { id: 'consumidor', label: 'Consumidor (Loja)', description: 'Conta exclusiva da Loja Virtual para compras, acompanhamento de pedidos e avaliações' },
   { id: 'venda', label: 'Venda', description: 'Gestão completa da Loja Virtual: produtos e serviços em qualquer segmento' },
   { id: 'marketing', label: 'Marketing', description: 'Calendário, cursos, mídias, filiados e temas comemorativos' },
   { id: 'recepcao', label: 'Recepção', description: 'Produtos loja/armaria, cadastro e edição de filiados, visitantes/convidados e comandas' },
@@ -182,14 +184,53 @@ export const STORE_CATEGORIES: StoreCategory[] = [
   'Peças de Armaria',
 ];
 
+export const STORE_SUBCATEGORIES: Record<StoreCategory, string[]> = {
+  Armas: ['Pistolas', 'Revólveres', 'Carabinas', 'Espingardas', 'Rifles'],
+  Munições: ['9mm', '.380 ACP', '.38 SPL', '.22 LR', 'Calibre 12', 'Recarga & Insumos'],
+  Equipamentos: ['Abafadores & Proteção', 'Óculos Balísticos', 'Mochilas & Cases', 'Cintos Táticos', 'Miras & Ópticas'],
+  Vestuário: ['Camisas & Polos', 'Bonés & Chapéus', 'Calças & Jaquetas', 'Patches & Acessórios'],
+  Cutelaria: ['Facas Bushcraft', 'Canivetes Táticos', 'Machadinhas & Multitools', 'Bainhas & Afiação'],
+  'Para armas': ['Coldres Kydex', 'Carregadores', 'Lanternas & Lasers', 'Limpeza & Lubrificação', 'Grips & Coronhas'],
+  'Serviços de Armaria': ['Limpeza & Revisão', 'Instalação de Miras', 'Customização & Polimento', 'Laudo & Inspeção'],
+  'Peças de Armaria': ['Molas & Percussores', 'Gatilhos & Desconectores', 'Miras & Trilhos', 'Parafusos & Pinos'],
+};
+
+export interface ProductMediaItem {
+  id: string;
+  url: string;
+  tipo: 'foto' | 'video';
+  legenda?: string;
+}
+
+export interface ProductFeature {
+  label: string;
+  valor: string;
+}
+
+export interface ProductReview {
+  id: string;
+  userId?: string;
+  autorNome: string;
+  nota: number;
+  titulo?: string;
+  comentario: string;
+  compraVerificada?: boolean;
+  createdAt: string;
+}
+
 export interface StoreProduct {
   id: string;
   nome: string;
   categoria: StoreCategory;
+  subcategoria?: string;
   descricao: string;
   preco: number;
   precoPromocional?: number;
   fotoUrl: string;
+  galeriaMidia?: ProductMediaItem[];
+  caracteristicas?: ProductFeature[];
+  garantia?: string;
+  avaliacoes?: ProductReview[];
   formasPagamento: string[];
   estoque: number;
   destaque?: boolean;

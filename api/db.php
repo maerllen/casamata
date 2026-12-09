@@ -657,14 +657,37 @@ function casamata_normalize_db(array $db): array {
   }
   unset($item);
 
+  $defaultSubByCat = [
+    'Armas' => 'Pistolas',
+    'Munições' => '9mm',
+    'Equipamentos' => 'Abafadores & Proteção',
+    'Vestuário' => 'Camisas & Polos',
+    'Cutelaria' => 'Facas Bushcraft',
+    'Para armas' => 'Coldres Kydex',
+    'Serviços de Armaria' => 'Limpeza & Revisão',
+    'Peças de Armaria' => 'Molas & Percussores',
+  ];
   foreach ($db['storeProducts'] as $idx => &$p) {
+    $cat = $p['categoria'] ?? '';
+    if (empty($p['subcategoria'])) $p['subcategoria'] = $defaultSubByCat[$cat] ?? 'Geral';
+    if (!isset($p['galeriaMidia']) || !is_array($p['galeriaMidia'])) $p['galeriaMidia'] = [];
+    if (!isset($p['caracteristicas']) || !is_array($p['caracteristicas'])) {
+      $p['caracteristicas'] = [
+        ['label' => 'Categoria', 'valor' => $cat],
+      ];
+    }
+    if (empty($p['garantia'])) {
+      $p['garantia'] = ($cat === 'Serviços de Armaria')
+        ? 'Garantia técnica de 90 dias sobre a mão de obra realizada pela Armaria Casamata.'
+        : 'Garantia legal de 90 dias + suporte oficial do fabricante e assistência na Loja Casamata.';
+    }
+    if (!isset($p['avaliacoes']) || !is_array($p['avaliacoes'])) $p['avaliacoes'] = [];
     if (empty($p['sku'])) $p['sku'] = 'CM-' . str_pad((string)($idx + 1), 4, '0', STR_PAD_LEFT);
     if (!isset($p['pesoKg']) || (float)$p['pesoKg'] <= 0) $p['pesoKg'] = 0.5;
     if (!isset($p['alturaCm'])) $p['alturaCm'] = 12;
     if (!isset($p['larguraCm'])) $p['larguraCm'] = 18;
     if (!isset($p['comprimentoCm'])) $p['comprimentoCm'] = 24;
     if (!isset($p['produtoControlado'])) {
-      $cat = $p['categoria'] ?? '';
       $p['produtoControlado'] = ($cat === 'Armas' || $cat === 'Munições');
     }
   }
@@ -724,7 +747,7 @@ function casamata_delete_missing(PDO $pdo, string $table, array $keepIds): void 
     'estoque_entradas', 'itens_consumo', 'armaria_movimentacoes', 'armaria_ordens',
     'armaria_agendamentos', 'curso_inscricoes', 'cursos', 'chamado_mensagens',
     'chamados', 'resultados_provas', 'habitualidades', 'documentos',
-    'calendario_eventos', 'midias', 'instrutores', 'loja_produtos',
+    'calendario_eventos', 'midias', 'instrutores', 'loja_produto_avaliacoes', 'loja_produtos',
     'fale_conosco', 'newsletter', 'usuarios',
   ];
   if (!in_array($table, $allowed, true)) {
@@ -850,7 +873,7 @@ function casamata_sync_normalized_tables(PDO $pdo, array $db): void {
 
   casamata_try_sync(function () use ($pdo) {
     $stmt = $pdo->prepare('INSERT IGNORE INTO perfis (codigo, descricao) VALUES (?, ?)');
-    foreach (['administrador', 'filiado', 'venda', 'marketing', 'recepcao', 'armeiro', 'instrutor'] as $r) {
+    foreach (['administrador', 'filiado', 'consumidor', 'venda', 'marketing', 'recepcao', 'armeiro', 'instrutor'] as $r) {
       $stmt->execute([$r, 'Perfil ' . $r]);
     }
   });
@@ -963,13 +986,16 @@ function casamata_sync_normalized_tables(PDO $pdo, array $db): void {
   casamata_try_sync(function () use ($pdo, $db) {
     $stmt = $pdo->prepare(
       'INSERT INTO loja_produtos
-        (id, nome, categoria, descricao, preco, preco_promocional, foto_url, formas_pagamento_json,
+        (id, nome, categoria, subcategoria, descricao, preco, preco_promocional, foto_url,
+         galeria_midia_json, caracteristicas_json, garantia, formas_pagamento_json,
          estoque, destaque, calibre_ou_especificacao, sku, peso_kg, altura_cm, largura_cm, comprimento_cm,
          produto_controlado, visivel_na_loja, criado_por_perfil)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON DUPLICATE KEY UPDATE
-        nome = VALUES(nome), categoria = VALUES(categoria), descricao = VALUES(descricao),
-        preco = VALUES(preco), preco_promocional = VALUES(preco_promocional), foto_url = VALUES(foto_url),
+        nome = VALUES(nome), categoria = VALUES(categoria), subcategoria = VALUES(subcategoria),
+        descricao = VALUES(descricao), preco = VALUES(preco), preco_promocional = VALUES(preco_promocional),
+        foto_url = VALUES(foto_url), galeria_midia_json = VALUES(galeria_midia_json),
+        caracteristicas_json = VALUES(caracteristicas_json), garantia = VALUES(garantia),
         formas_pagamento_json = VALUES(formas_pagamento_json), estoque = VALUES(estoque),
         destaque = VALUES(destaque), calibre_ou_especificacao = VALUES(calibre_ou_especificacao),
         sku = VALUES(sku), peso_kg = VALUES(peso_kg), altura_cm = VALUES(altura_cm),
@@ -978,8 +1004,11 @@ function casamata_sync_normalized_tables(PDO $pdo, array $db): void {
     );
     foreach ($db['storeProducts'] as $p) {
       $stmt->execute([
-        $p['id'], $p['nome'], $p['categoria'], $p['descricao'] ?? '', $p['preco'] ?? 0,
+        $p['id'], $p['nome'], $p['categoria'], $p['subcategoria'] ?? null, $p['descricao'] ?? '', $p['preco'] ?? 0,
         $p['precoPromocional'] ?? null, $p['fotoUrl'] ?? null,
+        json_encode($p['galeriaMidia'] ?? [], JSON_UNESCAPED_UNICODE),
+        json_encode($p['caracteristicas'] ?? [], JSON_UNESCAPED_UNICODE),
+        $p['garantia'] ?? null,
         json_encode($p['formasPagamento'] ?? [], JSON_UNESCAPED_UNICODE),
         $p['estoque'] ?? 0, !empty($p['destaque']) ? 1 : 0, $p['calibreOuEspecificacao'] ?? null,
         $p['sku'] ?? null, $p['pesoKg'] ?? 0.5, $p['alturaCm'] ?? 12, $p['larguraCm'] ?? 18, $p['comprimentoCm'] ?? 24,
@@ -987,6 +1016,36 @@ function casamata_sync_normalized_tables(PDO $pdo, array $db): void {
         $p['criadoPorRole'] ?? 'venda',
       ]);
     }
+  });
+
+  casamata_try_sync(function () use ($pdo, $db, $userIds) {
+    $stmt = $pdo->prepare(
+      'INSERT INTO loja_produto_avaliacoes
+        (id, produto_id, usuario_id, autor_nome, nota, titulo, comentario, compra_verificada, criado_em)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE
+        autor_nome = VALUES(autor_nome), nota = VALUES(nota), titulo = VALUES(titulo),
+        comentario = VALUES(comentario), compra_verificada = VALUES(compra_verificada)'
+    );
+    $keepRev = [];
+    foreach ($db['storeProducts'] as $p) {
+      foreach ($p['avaliacoes'] ?? [] as $rev) {
+        $keepRev[] = $rev['id'];
+        $uid = (isset($rev['userId']) && isset($userIds[(string)$rev['userId']])) ? $rev['userId'] : null;
+        $stmt->execute([
+          $rev['id'],
+          $p['id'],
+          $uid,
+          $rev['autorNome'] ?? 'Cliente',
+          max(1, min(5, (int)round((float)($rev['nota'] ?? 5)))),
+          $rev['titulo'] ?? null,
+          $rev['comentario'] ?? '',
+          !empty($rev['compraVerificada']) ? 1 : 0,
+          casamata_mysql_datetime($rev['createdAt'] ?? null) ?? gmdate('Y-m-d H:i:s'),
+        ]);
+      }
+    }
+    casamata_delete_missing($pdo, 'loja_produto_avaliacoes', $keepRev);
   });
 
   casamata_try_sync(function () use ($pdo, $db) {

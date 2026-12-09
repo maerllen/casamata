@@ -12,6 +12,7 @@ import type {
   UserPublic,
 } from './types';
 import { AuthModal } from './components/AuthModal';
+import { FestiveAmbientParticles, FestiveBannerStrip } from './components/FestiveThemeDecor';
 import { PublicFooter, PublicHeader, type PublicPageId } from './components/PublicHeaderFooter';
 import {
   ArmariaPage,
@@ -165,6 +166,15 @@ export default function App() {
     setViewMode('portal');
   };
 
+  const handleAuthenticatedInStore = async (user: UserPublic) => {
+    setCurrentUser(user);
+    try {
+      await fetchPortal();
+    } catch {
+      // Keep user authenticated in store even if summary refresh retries later
+    }
+  };
+
   const handleLogout = () => {
     setAuthToken(null);
     setCurrentUser(null);
@@ -228,6 +238,8 @@ export default function App() {
       className="min-h-screen flex flex-col transition-colors duration-200"
       style={{ backgroundColor: theme.pageBg, color: theme.textPrimary }}
     >
+      <FestiveAmbientParticles theme={theme} />
+
       <PublicHeader
         theme={theme}
         activePage={activePage}
@@ -240,6 +252,8 @@ export default function App() {
           setViewMode('portal');
         }}
       />
+
+      <FestiveBannerStrip theme={theme} onGoToStore={() => handleNavigate('loja')} />
 
       <main className="flex-1">
         {activePage === 'inicio' && <HomePage {...sharedProps} />}
@@ -264,6 +278,11 @@ export default function App() {
             cartDrawerOpen={cartDrawerOpen}
             onSetCartDrawerOpen={setCartDrawerOpen}
             onRefreshPublic={fetchPublic}
+            onAuthenticatedInStore={handleAuthenticatedInStore}
+            onOpenPortal={async () => {
+              await fetchPortal();
+              setViewMode('portal');
+            }}
           />
         )}
         {activePage === 'contato' && <ContactPage {...sharedProps} />}

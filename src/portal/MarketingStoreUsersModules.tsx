@@ -4,10 +4,14 @@ import {
   ArchiveRestore,
   Calendar,
   Check,
+  Film,
+  Images,
   Palette,
   Pencil,
   Plus,
+  ShieldCheck,
   ShoppingBag,
+  Star,
   Trash2,
   Users,
 } from 'lucide-react';
@@ -16,12 +20,15 @@ import { SITE_THEMES, THEME_LIST, type ThemeConfig } from '../themes';
 import {
   ALL_ROLES,
   STORE_CATEGORIES,
+  STORE_SUBCATEGORIES,
   type CalendarCategory,
   type CalendarEvent,
   type Course,
   type CourseEnrollment,
   type Instructor,
   type MediaItem,
+  type ProductFeature,
+  type ProductMediaItem,
   type SiteSettings,
   type SiteThemeId,
   type StoreCategory,
@@ -30,7 +37,8 @@ import {
   type UserRole,
 } from '../types';
 import { WolfMascotShowcase } from '../components/WolfMascotShowcase';
-import { ImageField, MediaAsset } from './ImageField';
+import { FestiveThemeIcon } from '../components/FestiveThemeDecor';
+import { ImageField, isVideoUrl, MediaAsset } from './ImageField';
 
 // =========================================================================
 // 1. MARKETING — TEMAS COMEMORATIVOS & INTERAÇÃO COM O LOBO
@@ -100,30 +108,52 @@ export function ThemesMarketingPanel({
                 key={t.id}
                 type="button"
                 onClick={() => setPreviewThemeId(t.id)}
-                className="text-left rounded-xl border p-4 transition-colors cursor-pointer"
+                className="text-left rounded-xl border overflow-hidden transition-colors cursor-pointer flex flex-col"
                 style={{
                   backgroundColor: selected ? theme.accentSoft : theme.surfaceBg,
                   borderColor: selected ? theme.accent : theme.surfaceBorder,
                 }}
               >
-                <div className="flex items-center justify-between gap-2 mb-2">
-                  <div className="flex items-center gap-1.5">
-                    <span className="w-4 h-4 rounded-full border border-white/30" style={{ backgroundColor: t.headerBg }} />
-                    <span className="w-4 h-4 rounded-full border border-white/30" style={{ backgroundColor: t.accent }} />
-                    <span className="w-4 h-4 rounded-full border border-white/30" style={{ backgroundColor: t.pageBg }} />
+                {t.festiveBannerUrl && (
+                  <div className="h-20 w-full relative overflow-hidden border-b" style={{ borderColor: theme.surfaceBorder }}>
+                    <img
+                      src={t.festiveBannerUrl}
+                      alt={t.name}
+                      className="w-full h-full object-cover"
+                    />
+                    <div
+                      className="absolute inset-0"
+                      style={{ background: 'linear-gradient(180deg, rgba(0,0,0,0.05) 0%, rgba(0,0,0,0.55) 100%)' }}
+                    />
+                    <div className="absolute bottom-2 left-2.5 flex items-center gap-1.5 text-white text-[11px] font-semibold">
+                      <FestiveThemeIcon motif={t.wolfOverlayMotif} className="w-5 h-5" />
+                      <span>Tema Lúdico · {t.shortLabel}</span>
+                    </div>
                   </div>
-                  {isActiveOnSite && (
-                    <span className="text-[11px] font-semibold" style={{ color: theme.accent }}>
-                      Ativo no site
-                    </span>
-                  )}
+                )}
+                <div className="p-4 flex-1">
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <div className="flex items-center gap-1.5">
+                      {!t.festiveBannerUrl && t.isFestive && (
+                        <FestiveThemeIcon motif={t.wolfOverlayMotif} className="w-5 h-5 mr-0.5" />
+                      )}
+                      <span className="w-4 h-4 rounded-full border border-white/30" style={{ backgroundColor: t.headerBg }} />
+                      <span className="w-4 h-4 rounded-full border border-white/30" style={{ backgroundColor: t.accent }} />
+                      <span className="w-4 h-4 rounded-full border border-white/30" style={{ backgroundColor: t.pageBg }} />
+                    </div>
+                    {isActiveOnSite && (
+                      <span className="text-[11px] font-semibold" style={{ color: theme.accent }}>
+                        Ativo no site
+                      </span>
+                    )}
+                  </div>
+                  <div className="font-semibold text-sm" style={{ color: theme.textPrimary }}>
+                    {t.name}
+                  </div>
+                  <p className="text-xs mt-1 leading-snug" style={{ color: theme.textMuted }}>
+                    {t.description}
+                  </p>
                 </div>
-                <div className="font-semibold text-sm" style={{ color: theme.textPrimary }}>
-                  {t.name}
-                </div>
-                <p className="text-xs mt-1 leading-snug" style={{ color: theme.textMuted }}>
-                  {t.description}
-                </p>
               </button>
             );
           })}
@@ -1200,6 +1230,7 @@ export function StoreSalesPanel({
   const defaultProductForm = () => ({
     nome: '',
     categoria: 'Equipamentos' as StoreCategory,
+    subcategoria: STORE_SUBCATEGORIES.Equipamentos[0] || '',
     descricao: '',
     preco: '',
     precoPromocional: '',
@@ -1212,15 +1243,26 @@ export function StoreSalesPanel({
     comprimentoCm: '24',
     produtoControlado: false,
     fotoUrl: '/src/assets/images/loja_equipamentos_taticos_1796825527263.jpg',
+    galeriaMidia: [] as ProductMediaItem[],
+    caracteristicas: [] as ProductFeature[],
+    garantia:
+      'Garantia oficial de 12 meses contra defeitos de fabricação. Troca ou devolução garantida em até 7 dias corridos após o recebimento (CDC).',
     formasPagamento: ['PIX', 'Cartão até 12x', 'Débito'],
     destaque: false,
     visivelNaLoja: true,
   });
 
   const [form, setForm] = useState(defaultProductForm);
+  const [newGalleryUrl, setNewGalleryUrl] = useState('');
+  const [newGalleryCaption, setNewGalleryCaption] = useState('');
+  const [newFeatLabel, setNewFeatLabel] = useState('');
+  const [newFeatValue, setNewFeatValue] = useState('');
   const [editingProductId, setEditingProductId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [expandedReviewsId, setExpandedReviewsId] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+
+  const suggestedSubcategories = STORE_SUBCATEGORIES[form.categoria] || [];
 
   const togglePayment = (p: string) => {
     setForm((prev) => {
@@ -1231,11 +1273,62 @@ export function StoreSalesPanel({
     });
   };
 
+  const handleAddGalleryItem = () => {
+    const trimmed = newGalleryUrl.trim();
+    if (!trimmed) return;
+    const tipo: 'foto' | 'video' = isVideoUrl(trimmed) ? 'video' : 'foto';
+    setForm((prev) => ({
+      ...prev,
+      galeriaMidia: [
+        ...prev.galeriaMidia,
+        {
+          id: `gm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          tipo,
+          url: trimmed,
+          legenda: newGalleryCaption.trim() || undefined,
+        },
+      ],
+    }));
+    setNewGalleryUrl('');
+    setNewGalleryCaption('');
+  };
+
+  const handleRemoveGalleryItem = (id: string) => {
+    setForm((prev) => ({
+      ...prev,
+      galeriaMidia: prev.galeriaMidia.filter((item) => item.id !== id),
+    }));
+  };
+
+  const handleAddFeature = () => {
+    if (!newFeatLabel.trim() || !newFeatValue.trim()) return;
+    setForm((prev) => ({
+      ...prev,
+      caracteristicas: [
+        ...prev.caracteristicas,
+        { label: newFeatLabel.trim(), valor: newFeatValue.trim() },
+      ],
+    }));
+    setNewFeatLabel('');
+    setNewFeatValue('');
+  };
+
+  const handleRemoveFeature = (index: number) => {
+    setForm((prev) => ({
+      ...prev,
+      caracteristicas: prev.caracteristicas.filter((_, i) => i !== index),
+    }));
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setMsg(null);
     const payload = {
       ...form,
+      subcategoria: form.subcategoria.trim(),
+      garantia: form.garantia.trim(),
+      galeriaMidia: form.galeriaMidia,
+      caracteristicas: form.caracteristicas,
       preco: Number(form.preco),
       precoPromocional: form.precoPromocional ? Number(form.precoPromocional) : '',
       estoque: Number(form.estoque),
@@ -1252,7 +1345,7 @@ export function StoreSalesPanel({
           body: payload,
         });
         setEditingProductId(null);
-        setMsg('Produto e imagem atualizados na Loja Virtual!');
+        setMsg('Produto, galeria de fotos/vídeos e ficha técnica atualizados na Loja Virtual!');
       } else {
         await apiRequest('/api/store', {
           method: 'POST',
@@ -1283,6 +1376,17 @@ export function StoreSalesPanel({
     }
   };
 
+  const handleDeleteReview = async (productId: string, reviewId: string) => {
+    setMsg(null);
+    try {
+      await apiRequest(`/api/store/${productId}/reviews/${reviewId}`, { method: 'DELETE' });
+      await onRefresh();
+      setMsg('Avaliação removida do produto.');
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : 'Erro ao remover avaliação.');
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div>
@@ -1290,7 +1394,7 @@ export function StoreSalesPanel({
           Gestão da Loja Virtual & Produtos da Armaria
         </h2>
         <p className="text-xs mt-1" style={{ color: theme.textMuted }}>
-          Cadastre e edite produtos, peças e serviços em qualquer segmento (Armas, Munições, Equipamentos, Vestuário, Cutelaria, Para armas, Serviços de Armaria e Peças de Armaria), com fotos e controle de visibilidade na Loja Virtual.
+          Organize produtos por categoria e subcategoria, adicione galeria de fotos e vídeos, descrição geral, características técnicas, garantias e modere avaliações de consumidores.
         </p>
       </div>
 
@@ -1303,7 +1407,7 @@ export function StoreSalesPanel({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <form
           onSubmit={handleSubmit}
-          className="lg:col-span-5 rounded-xl border p-5 space-y-3.5 h-fit"
+          className="lg:col-span-5 rounded-xl border p-5 space-y-4 h-fit"
           style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder }}
         >
           <div className="flex items-center justify-between gap-2">
@@ -1337,12 +1441,20 @@ export function StoreSalesPanel({
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold mb-1">Categoria *</label>
               <select
                 value={form.categoria}
-                onChange={(e) => setForm({ ...form, categoria: e.target.value as StoreCategory })}
+                onChange={(e) => {
+                  const nextCat = e.target.value as StoreCategory;
+                  const nextSubs = STORE_SUBCATEGORIES[nextCat] || [];
+                  setForm({
+                    ...form,
+                    categoria: nextCat,
+                    subcategoria: nextSubs[0] || '',
+                  });
+                }}
                 className="w-full px-3 py-2 text-sm rounded-lg border"
                 style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder, color: theme.textPrimary }}
               >
@@ -1354,15 +1466,32 @@ export function StoreSalesPanel({
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold mb-1">Especificação / Calibre</label>
+              <label className="block text-xs font-semibold mb-1">Subcategoria</label>
               <input
-                value={form.calibreOuEspecificacao}
-                onChange={(e) => setForm({ ...form, calibreOuEspecificacao: e.target.value })}
-                placeholder="Ex: 9mm / Tam. G"
+                list="casamata-subcategories"
+                value={form.subcategoria}
+                onChange={(e) => setForm({ ...form, subcategoria: e.target.value })}
+                placeholder="Selecione ou digite..."
                 className="w-full px-3 py-2 text-sm rounded-lg border bg-transparent"
                 style={{ borderColor: theme.surfaceBorder }}
               />
+              <datalist id="casamata-subcategories">
+                {suggestedSubcategories.map((sub) => (
+                  <option key={sub} value={sub} />
+                ))}
+              </datalist>
             </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold mb-1">Especificação / Calibre (Resumo)</label>
+            <input
+              value={form.calibreOuEspecificacao}
+              onChange={(e) => setForm({ ...form, calibreOuEspecificacao: e.target.value })}
+              placeholder="Ex: 9mm Luger · NRR 24dB · Tam. G"
+              className="w-full px-3 py-2 text-sm rounded-lg border bg-transparent"
+              style={{ borderColor: theme.surfaceBorder }}
+            />
           </div>
 
           <div className="grid grid-cols-3 gap-2">
@@ -1403,6 +1532,186 @@ export function StoreSalesPanel({
             </div>
           </div>
 
+          {/* Primary Photo / Video */}
+          <ImageField
+            label="Foto ou Vídeo Principal do Produto"
+            value={form.fotoUrl}
+            onChange={(url) => setForm({ ...form, fotoUrl: url })}
+            theme={theme}
+          />
+
+          {/* Additional Photos & Videos Gallery */}
+          <div
+            className="rounded-lg border p-3.5 space-y-3"
+            style={{ borderColor: theme.surfaceBorder }}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider" style={{ color: theme.textPrimary }}>
+                <Images className="w-3.5 h-3.5" style={{ color: theme.accent }} />
+                Galeria Extra (Mais Fotos e Vídeos)
+              </div>
+              <span className="text-[11px] font-mono-num" style={{ color: theme.textMuted }}>
+                {form.galeriaMidia.length} item(ns)
+              </span>
+            </div>
+
+            {form.galeriaMidia.length > 0 && (
+              <div className="grid grid-cols-3 gap-2">
+                {form.galeriaMidia.map((item) => (
+                  <div
+                    key={item.id}
+                    className="relative rounded-lg overflow-hidden border group"
+                    style={{ borderColor: theme.surfaceBorder }}
+                  >
+                    <div className="aspect-square bg-black/15">
+                      <MediaAsset
+                        src={item.url}
+                        alt={item.legenda || 'Mídia do produto'}
+                        muted
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                    {item.tipo === 'video' && (
+                      <div className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-black/75 text-white text-[10px] inline-flex items-center gap-1">
+                        <Film className="w-2.5 h-2.5" /> Vídeo
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveGalleryItem(item.id)}
+                      aria-label="Remover mídia da galeria"
+                      className="absolute top-1 right-1 p-1 rounded bg-red-600 text-white cursor-pointer"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <ImageField
+              label="Enviar nova foto ou vídeo (MP4/WebM) para a galeria"
+              value={newGalleryUrl}
+              onChange={setNewGalleryUrl}
+              theme={theme}
+            />
+            <div className="flex gap-2">
+              <input
+                value={newGalleryCaption}
+                onChange={(e) => setNewGalleryCaption(e.target.value)}
+                placeholder="Legenda opcional (ex: Detalhe do acabamento)"
+                className="flex-1 px-2.5 py-1.5 text-xs rounded-lg border bg-transparent"
+                style={{ borderColor: theme.surfaceBorder }}
+              />
+              <button
+                type="button"
+                onClick={handleAddGalleryItem}
+                disabled={!newGalleryUrl.trim()}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold text-white cursor-pointer disabled:opacity-40 whitespace-nowrap"
+                style={{ backgroundColor: theme.accent }}
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Adicionar
+              </button>
+            </div>
+          </div>
+
+          {/* General Description */}
+          <div>
+            <label className="block text-xs font-semibold mb-1">Descrição Geral</label>
+            <textarea
+              rows={3}
+              value={form.descricao}
+              onChange={(e) => setForm({ ...form, descricao: e.target.value })}
+              placeholder="Descreva os benefícios, materiais, indicação de uso e diferenciais do produto..."
+              className="w-full px-3 py-2 text-sm rounded-lg border bg-transparent"
+              style={{ borderColor: theme.surfaceBorder }}
+            />
+          </div>
+
+          {/* Technical Characteristics */}
+          <div
+            className="rounded-lg border p-3.5 space-y-2.5"
+            style={{ borderColor: theme.surfaceBorder }}
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold uppercase tracking-wider" style={{ color: theme.textPrimary }}>
+                Características Técnicas
+              </span>
+              <span className="text-[11px] font-mono-num" style={{ color: theme.textMuted }}>
+                {form.caracteristicas.length} item(ns)
+              </span>
+            </div>
+
+            {form.caracteristicas.length > 0 && (
+              <div className="space-y-1.5">
+                {form.caracteristicas.map((feat, idx) => (
+                  <div
+                    key={`${feat.label}-${idx}`}
+                    className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded border text-xs"
+                    style={{ borderColor: theme.surfaceBorder }}
+                  >
+                    <div className="min-w-0 truncate">
+                      <strong>{feat.label}:</strong>{' '}
+                      <span style={{ color: theme.textMuted }}>{feat.valor}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveFeature(idx)}
+                      className="text-red-500 hover:bg-red-500/10 p-1 rounded cursor-pointer shrink-0"
+                      aria-label="Remover característica"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                value={newFeatLabel}
+                onChange={(e) => setNewFeatLabel(e.target.value)}
+                placeholder="Atributo (ex: Material)"
+                className="px-2.5 py-1.5 text-xs rounded-lg border bg-transparent"
+                style={{ borderColor: theme.surfaceBorder }}
+              />
+              <input
+                value={newFeatValue}
+                onChange={(e) => setNewFeatValue(e.target.value)}
+                placeholder="Valor (ex: Aço 1070)"
+                className="px-2.5 py-1.5 text-xs rounded-lg border bg-transparent"
+                style={{ borderColor: theme.surfaceBorder }}
+              />
+            </div>
+            <button
+              type="button"
+              onClick={handleAddFeature}
+              disabled={!newFeatLabel.trim() || !newFeatValue.trim()}
+              className="w-full py-1.5 rounded-lg text-xs font-semibold border cursor-pointer disabled:opacity-40"
+              style={{ borderColor: theme.accent, color: theme.accent }}
+            >
+              + Adicionar Característica
+            </button>
+          </div>
+
+          {/* Warranty */}
+          <div>
+            <label className="flex items-center gap-1.5 text-xs font-semibold mb-1">
+              <ShieldCheck className="w-3.5 h-3.5" style={{ color: theme.accent }} />
+              Garantias & Troca
+            </label>
+            <textarea
+              rows={2}
+              value={form.garantia}
+              onChange={(e) => setForm({ ...form, garantia: e.target.value })}
+              placeholder="Ex: Garantia de 12 meses contra defeitos de fabricação..."
+              className="w-full px-3 py-2 text-xs rounded-lg border bg-transparent"
+              style={{ borderColor: theme.surfaceBorder }}
+            />
+          </div>
+
+          {/* Shipping Logistics */}
           <div
             className="rounded-lg border p-3 space-y-2.5"
             style={{ borderColor: theme.surfaceBorder }}
@@ -1479,13 +1788,6 @@ export function StoreSalesPanel({
             </label>
           </div>
 
-          <ImageField
-            label="Foto do Produto"
-            value={form.fotoUrl}
-            onChange={(url) => setForm({ ...form, fotoUrl: url })}
-            theme={theme}
-          />
-
           <div>
             <label className="block text-xs font-semibold mb-1.5">Formas de Pagamento Aceitas</label>
             <div className="flex flex-wrap gap-1.5">
@@ -1508,17 +1810,6 @@ export function StoreSalesPanel({
                 );
               })}
             </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold mb-1">Descrição</label>
-            <textarea
-              rows={2}
-              value={form.descricao}
-              onChange={(e) => setForm({ ...form, descricao: e.target.value })}
-              className="w-full px-3 py-2 text-sm rounded-lg border bg-transparent"
-              style={{ borderColor: theme.surfaceBorder }}
-            />
           </div>
 
           <div className="space-y-2">
@@ -1552,101 +1843,172 @@ export function StoreSalesPanel({
         </form>
 
         <div className="lg:col-span-7 space-y-3">
-          {storeProducts.map((p) => (
-            <div
-              key={p.id}
-              className="rounded-xl border p-4 flex items-center justify-between gap-4"
-              style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder }}
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <div
-                  className="w-16 h-12 rounded overflow-hidden shrink-0 border bg-black/15"
-                  style={{ borderColor: theme.surfaceBorder }}
-                >
-                  <MediaAsset src={p.fotoUrl} alt={p.nome} muted className="w-full h-full object-cover" />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold flex flex-wrap items-center gap-1.5" style={{ color: theme.accent }}>
-                    <span>
-                      {p.categoria} · Estoque: {p.estoque}
-                      {p.destaque ? ' · Destaque' : ''}
-                    </span>
-                    {p.visivelNaLoja === false && (
-                      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase bg-amber-500/20 text-amber-600 dark:text-amber-300">
-                        Uso Interno Armaria
-                      </span>
-                    )}
-                  </div>
-                  <div className="font-semibold text-sm truncate" style={{ color: theme.textPrimary }}>{p.nome}</div>
-                  <div className="text-xs font-mono-num" style={{ color: theme.textMuted }}>
-                    {p.precoPromocional ? `${formatCurrency(p.precoPromocional)} (de ${formatCurrency(p.preco)})` : formatCurrency(p.preco)}
-                    {' · '}
-                    {p.formasPagamento.join(', ')}
-                  </div>
-                </div>
-              </div>
-              <div className="flex items-center gap-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditingProductId(p.id);
-                    setForm({
-                      nome: p.nome,
-                      categoria: p.categoria,
-                      descricao: p.descricao,
-                      preco: String(p.preco),
-                      precoPromocional: p.precoPromocional ? String(p.precoPromocional) : '',
-                      estoque: String(p.estoque),
-                      calibreOuEspecificacao: p.calibreOuEspecificacao || '',
-                      sku: p.sku || '',
-                      pesoKg: String(p.pesoKg ?? 0.5),
-                      alturaCm: String(p.alturaCm ?? 10),
-                      larguraCm: String(p.larguraCm ?? 18),
-                      comprimentoCm: String(p.comprimentoCm ?? 24),
-                      produtoControlado: Boolean(p.produtoControlado),
-                      fotoUrl: p.fotoUrl,
-                      formasPagamento: p.formasPagamento?.length ? p.formasPagamento : ['PIX'],
-                      destaque: Boolean(p.destaque),
-                      visivelNaLoja: p.visivelNaLoja !== false,
-                    });
-                  }}
-                  title="Editar produto e imagem"
-                  className="p-1.5 rounded hover:bg-white/10 cursor-pointer"
-                  style={{ color: theme.textPrimary }}
-                >
-                  <Pencil className="w-4 h-4" />
-                </button>
-                {confirmDeleteId === p.id ? (
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteProduct(p.id)}
-                      className="px-2 py-1 rounded text-[11px] font-semibold bg-red-600 text-white cursor-pointer"
-                    >
-                      Confirmar
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDeleteId(null)}
-                      className="px-2 py-1 rounded text-[11px] border cursor-pointer"
+          {storeProducts.map((p) => {
+            const reviews = p.avaliacoes || [];
+            const avgRating =
+              reviews.length > 0
+                ? (reviews.reduce((sum, r) => sum + r.nota, 0) / reviews.length).toFixed(1)
+                : null;
+            const extraMediaCount = p.galeriaMidia?.length || 0;
+            const reviewsOpen = expandedReviewsId === p.id;
+
+            return (
+              <div
+                key={p.id}
+                className="rounded-xl border p-4 space-y-3"
+                style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder }}
+              >
+                <div className="flex items-center justify-between gap-4">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div
+                      className="w-16 h-12 rounded overflow-hidden shrink-0 border bg-black/15"
                       style={{ borderColor: theme.surfaceBorder }}
                     >
-                      Cancelar
-                    </button>
+                      <MediaAsset src={p.fotoUrl} alt={p.nome} muted className="w-full h-full object-cover" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold flex flex-wrap items-center gap-1.5" style={{ color: theme.accent }}>
+                        <span>
+                          {p.categoria}
+                          {p.subcategoria ? ` › ${p.subcategoria}` : ''} · Estoque: {p.estoque}
+                          {p.destaque ? ' · Destaque' : ''}
+                        </span>
+                        {p.visivelNaLoja === false && (
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase bg-amber-500/20 text-amber-600 dark:text-amber-300">
+                            Uso Interno Armaria
+                          </span>
+                        )}
+                      </div>
+                      <div className="font-semibold text-sm truncate" style={{ color: theme.textPrimary }}>{p.nome}</div>
+                      <div className="text-xs font-mono-num flex flex-wrap items-center gap-x-2" style={{ color: theme.textMuted }}>
+                        <span>
+                          {p.precoPromocional ? `${formatCurrency(p.precoPromocional)} (de ${formatCurrency(p.preco)})` : formatCurrency(p.preco)}
+                        </span>
+                        {extraMediaCount > 0 && <span>· +{extraMediaCount} mídia(s)</span>}
+                        {avgRating && (
+                          <span className="inline-flex items-center gap-0.5 text-amber-500 font-semibold">
+                            · <Star className="w-3 h-3 fill-amber-400 text-amber-400" /> {avgRating} ({reviews.length})
+                          </span>
+                        )}
+                      </div>
+                    </div>
                   </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setConfirmDeleteId(p.id)}
-                    aria-label="Excluir produto"
-                    className="p-1.5 text-red-500 hover:bg-red-500/10 rounded cursor-pointer"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {reviews.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setExpandedReviewsId(reviewsOpen ? null : p.id)}
+                        className="px-2 py-1 rounded text-[11px] font-semibold border cursor-pointer"
+                        style={{ borderColor: theme.surfaceBorder, color: theme.textMuted }}
+                      >
+                        Avaliações ({reviews.length})
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingProductId(p.id);
+                        setForm({
+                          nome: p.nome,
+                          categoria: p.categoria,
+                          subcategoria: p.subcategoria || '',
+                          descricao: p.descricao,
+                          preco: String(p.preco),
+                          precoPromocional: p.precoPromocional ? String(p.precoPromocional) : '',
+                          estoque: String(p.estoque),
+                          calibreOuEspecificacao: p.calibreOuEspecificacao || '',
+                          sku: p.sku || '',
+                          pesoKg: String(p.pesoKg ?? 0.5),
+                          alturaCm: String(p.alturaCm ?? 10),
+                          larguraCm: String(p.larguraCm ?? 18),
+                          comprimentoCm: String(p.comprimentoCm ?? 24),
+                          produtoControlado: Boolean(p.produtoControlado),
+                          fotoUrl: p.fotoUrl,
+                          galeriaMidia: p.galeriaMidia || [],
+                          caracteristicas: p.caracteristicas || [],
+                          garantia: p.garantia || '',
+                          formasPagamento: p.formasPagamento?.length ? p.formasPagamento : ['PIX'],
+                          destaque: Boolean(p.destaque),
+                          visivelNaLoja: p.visivelNaLoja !== false,
+                        });
+                      }}
+                      title="Editar produto, galeria e características"
+                      className="p-1.5 rounded hover:bg-white/10 cursor-pointer"
+                      style={{ color: theme.textPrimary }}
+                    >
+                      <Pencil className="w-4 h-4" />
+                    </button>
+                    {confirmDeleteId === p.id ? (
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteProduct(p.id)}
+                          className="px-2 py-1 rounded text-[11px] font-semibold bg-red-600 text-white cursor-pointer"
+                        >
+                          Confirmar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="px-2 py-1 rounded text-[11px] border cursor-pointer"
+                          style={{ borderColor: theme.surfaceBorder }}
+                        >
+                          Cancelar
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(p.id)}
+                        aria-label="Excluir produto"
+                        className="p-1.5 text-red-500 hover:bg-red-500/10 rounded cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Review moderation section */}
+                {reviewsOpen && reviews.length > 0 && (
+                  <div className="border-t pt-3 space-y-2" style={{ borderColor: theme.surfaceBorder }}>
+                    <div className="text-[11px] font-bold uppercase tracking-wider" style={{ color: theme.textMuted }}>
+                      Moderar Avaliações do Produto
+                    </div>
+                    {reviews.map((rev) => (
+                      <div
+                        key={rev.id}
+                        className="flex items-start justify-between gap-3 p-2.5 rounded-lg border text-xs"
+                        style={{ borderColor: theme.surfaceBorder, backgroundColor: theme.pageBg }}
+                      >
+                        <div className="space-y-0.5 min-w-0">
+                          <div className="font-semibold flex items-center gap-2">
+                            <span>{rev.autorNome}</span>
+                            <span className="text-amber-500 font-mono-num">★ {rev.nota}/5</span>
+                            {rev.compraVerificada && (
+                              <span className="text-emerald-600 dark:text-emerald-400 text-[10px]">
+                                · Compra Verificada
+                              </span>
+                            )}
+                          </div>
+                          {rev.titulo && <div className="font-medium">{rev.titulo}</div>}
+                          <p style={{ color: theme.textMuted }}>{rev.comentario}</p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteReview(p.id, rev.id)}
+                          className="p-1.5 text-red-500 hover:bg-red-500/10 rounded cursor-pointer shrink-0"
+                          title="Excluir avaliação"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
                 )}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
     </div>

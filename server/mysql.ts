@@ -35,6 +35,7 @@ const ALLOWED_DELETE_TABLES = new Set([
   'calendario_eventos',
   'midias',
   'instrutores',
+  'loja_produto_avaliacoes',
   'loja_produtos',
   'fale_conosco',
   'newsletter',
@@ -321,6 +322,7 @@ async function syncAllNormalizedTables(activePool: Pool, db: CasamataDatabase): 
       const roles = [
         ['administrador', 'Acesso irrestrito a todos os módulos do sistema e site'],
         ['filiado', 'Área do filiado, histórico de consumo, convidados e comanda'],
+        ['consumidor', 'Conta exclusiva da Loja Virtual para compras, acompanhamento de pedidos e avaliações'],
         ['venda', 'Gestão da loja virtual e vendas'],
         ['marketing', 'Calendário, mídias, cursos e temas do site'],
         ['recepcao', 'Cadastro de filiados, visitantes, convidados e comandas'],
@@ -512,22 +514,27 @@ async function syncAllNormalizedTables(activePool: Pool, db: CasamataDatabase): 
       await deleteMissingRows(conn, 'calendario_eventos', db.calendarEvents.map((e) => e.id));
     });
 
-    // 7. Store Products
+    // 7. Store Products & Reviews
     await runTableSyncStep('loja_produtos', async () => {
       for (const p of db.storeProducts) {
         await conn.execute(
           `INSERT INTO loja_produtos
-            (id, nome, categoria, descricao, preco, preco_promocional, foto_url, formas_pagamento_json,
+            (id, nome, categoria, subcategoria, descricao, preco, preco_promocional, foto_url,
+             galeria_midia_json, caracteristicas_json, garantia, formas_pagamento_json,
              estoque, destaque, calibre_ou_especificacao, sku, peso_kg, altura_cm, largura_cm, comprimento_cm,
              produto_controlado, visivel_na_loja, criado_por_perfil)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON DUPLICATE KEY UPDATE
             nome = VALUES(nome),
             categoria = VALUES(categoria),
+            subcategoria = VALUES(subcategoria),
             descricao = VALUES(descricao),
             preco = VALUES(preco),
             preco_promocional = VALUES(preco_promocional),
             foto_url = VALUES(foto_url),
+            galeria_midia_json = VALUES(galeria_midia_json),
+            caracteristicas_json = VALUES(caracteristicas_json),
+            garantia = VALUES(garantia),
             formas_pagamento_json = VALUES(formas_pagamento_json),
             estoque = VALUES(estoque),
             destaque = VALUES(destaque),
@@ -543,10 +550,14 @@ async function syncAllNormalizedTables(activePool: Pool, db: CasamataDatabase): 
             p.id,
             p.nome,
             p.categoria,
+            p.subcategoria || null,
             p.descricao || '',
             p.preco,
             p.precoPromocional ?? null,
             p.fotoUrl || null,
+            JSON.stringify(p.galeriaMidia || []),
+            JSON.stringify(p.caracteristicas || []),
+            p.garantia || null,
             JSON.stringify(p.formasPagamento || []),
             p.estoque,
             p.destaque ? 1 : 0,
@@ -562,6 +573,38 @@ async function syncAllNormalizedTables(activePool: Pool, db: CasamataDatabase): 
           ]
         );
       }
+    });
+
+    await runTableSyncStep('loja_produto_avaliacoes', async () => {
+      const keepReviewIds: string[] = [];
+      for (const p of db.storeProducts) {
+        for (const rev of p.avaliacoes || []) {
+          keepReviewIds.push(rev.id);
+          await conn.execute(
+            `INSERT INTO loja_produto_avaliacoes
+              (id, produto_id, usuario_id, autor_nome, nota, titulo, comentario, compra_verificada, criado_em)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE
+              autor_nome = VALUES(autor_nome),
+              nota = VALUES(nota),
+              titulo = VALUES(titulo),
+              comentario = VALUES(comentario),
+              compra_verificada = VALUES(compra_verificada)`,
+            [
+              rev.id,
+              p.id,
+              rev.userId && userIds.has(rev.userId) ? rev.userId : null,
+              rev.autorNome,
+              Math.max(1, Math.min(5, Math.round(rev.nota || 5))),
+              rev.titulo || null,
+              rev.comentario || '',
+              rev.compraVerificada ? 1 : 0,
+              toMysqlDateTime(rev.createdAt) || new Date().toISOString().replace('T', ' ').slice(0, 19),
+            ]
+          );
+        }
+      }
+      await deleteMissingRows(conn, 'loja_produto_avaliacoes', keepReviewIds);
     });
 
     // 8. Media Items

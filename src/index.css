@@ -27,17 +27,17 @@
 
 @keyframes snowfall {
   0% {
-    transform: translateY(-10%) translateX(0);
+    transform: translateY(-10vh) translateX(0);
     opacity: 0;
   }
-  15% {
-    opacity: 0.9;
-  }
-  85% {
+  12% {
     opacity: 0.85;
   }
+  88% {
+    opacity: 0.75;
+  }
   100% {
-    transform: translateY(110%) translateX(18px);
+    transform: translateY(105vh) translateX(24px);
     opacity: 0;
   }
 }
@@ -51,17 +51,33 @@
   }
 }
 
+@keyframes festiveTwinkle {
+  0%, 100% {
+    opacity: 0.6;
+    transform: scale(0.95);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+
 .animate-snow {
-  animation: snowfall 6s linear infinite;
+  animation: snowfall 9s linear infinite;
 }
 
 .animate-float-slow {
   animation: floatSlow 4.5s ease-in-out infinite;
 }
 
+.animate-festive-twinkle {
+  animation: festiveTwinkle 2.6s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-snow,
-  .animate-float-slow {
+  .animate-float-slow,
+  .animate-festive-twinkle {
     animation: none;
   }
 }

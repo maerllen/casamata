@@ -20,7 +20,7 @@ if ($method === 'OPTIONS') {
   exit;
 }
 
-const VALID_ROLES = ['administrador', 'filiado', 'venda', 'marketing', 'recepcao', 'armeiro', 'instrutor'];
+const VALID_ROLES = ['administrador', 'filiado', 'consumidor', 'venda', 'marketing', 'recepcao', 'armeiro', 'instrutor'];
 const VALID_THEMES = [
   'padrao', 'tons-de-preto', 'natal', 'dia-das-maes', 'aniversario', 'halloween',
   'pascoa', 'dia-dos-pais', 'independencia', 'outubro-rosa', 'novembro-azul',
@@ -320,6 +320,47 @@ try {
       $sendRead(['error' => 'CPF ou senha inválidos (ou senha ainda não definida pela recepção/admin).'], 401);
     }
     $sendRead(['token' => cm_sign_token($user['id']), 'user' => cm_to_public_user($user)]);
+  }
+
+  if ($method === 'POST' && $path === '/api/auth/register-consumer') {
+    $nome = cm_str($body['nome'] ?? '', 140);
+    $email = strtolower(cm_str($body['email'] ?? '', 140));
+    $cpfDigits = (string)preg_replace('/\D+/', '', (string)($body['cpf'] ?? ''));
+    $telefone = cm_format_phone($body['telefone'] ?? '');
+    $password = is_string($body['password'] ?? null) ? $body['password'] : '';
+
+    if (!$nome || !$email || !str_contains($email, '@')) {
+      $sendRead(['error' => 'Informe nome completo e um e-mail válido.'], 400);
+    }
+    if (strlen($cpfDigits) !== 11) {
+      $sendRead(['error' => 'Informe um CPF válido com 11 dígitos (xxx.xxx.xxx-xx).'], 400);
+    }
+    if (strlen($password) < 6) {
+      $sendRead(['error' => 'Defina uma senha com pelo menos 6 caracteres.'], 400);
+    }
+    foreach ($db['users'] as $u) {
+      if (preg_replace('/\D+/', '', (string)($u['cpf'] ?? '')) === $cpfDigits) {
+        $sendRead(['error' => 'Este CPF já possui cadastro no sistema. Use a opção "Já tenho conta" para entrar.'], 409);
+      }
+      if (strtolower((string)($u['email'] ?? '')) === $email) {
+        $sendRead(['error' => 'Este e-mail já está em uso. Use a opção "Já tenho conta" ou informe outro e-mail.'], 409);
+      }
+    }
+
+    $newUser = [
+      'id' => cm_id('usr-cons'),
+      'nome' => $nome,
+      'email' => $email,
+      'cpf' => cm_format_cpf($cpfDigits),
+      'telefone' => $telefone,
+      'roles' => ['consumidor'],
+      'ativo' => true,
+      'passwordHash' => cm_hash_password($password),
+      'createdAt' => cm_now(),
+    ];
+    $db['users'][] = $newUser;
+    $token = cm_sign_token($newUser['id']);
+    $commitAndSend($db, ['token' => $token, 'user' => cm_to_public_user($newUser)], 201);
   }
 
   if ($method === 'GET' && $path === '/api/auth/me') {
@@ -887,6 +928,42 @@ try {
   // STORE PRODUCTS CRUD
   // =========================================================================
 
+  $sanitizeGallery = function ($raw): array {
+    if (!is_array($raw)) return [];
+    $out = [];
+    foreach (array_slice($raw, 0, 16) as $item) {
+      if (!is_array($item)) continue;
+      $url = cm_url($item['url'] ?? '', '');
+      if ($url === '') continue;
+      $isVid = (($item['tipo'] ?? '') === 'video')
+        || preg_match('/\.(mp4|webm|ogg|mov)(\?|#|$)/i', $url)
+        || str_starts_with($url, 'data:video/');
+      $entry = [
+        'id' => cm_str($item['id'] ?? '', 40) ?: cm_id('gmed'),
+        'url' => $url,
+        'tipo' => $isVid ? 'video' : 'foto',
+      ];
+      $leg = cm_str($item['legenda'] ?? '', 120);
+      if ($leg !== '') $entry['legenda'] = $leg;
+      $out[] = $entry;
+    }
+    return $out;
+  };
+
+  $sanitizeFeatures = function ($raw): array {
+    if (!is_array($raw)) return [];
+    $out = [];
+    foreach (array_slice($raw, 0, 30) as $item) {
+      if (!is_array($item)) continue;
+      $label = cm_str($item['label'] ?? '', 80);
+      $valor = cm_str($item['valor'] ?? '', 220);
+      if ($label !== '' && $valor !== '') {
+        $out[] = ['label' => $label, 'valor' => $valor];
+      }
+    }
+    return $out;
+  };
+
   if ($method === 'POST' && $path === '/api/store') {
     $actor = cm_require_auth($db);
     cm_require_roles($actor, ['venda', 'armeiro', 'recepcao']);
@@ -914,11 +991,15 @@ try {
       ? array_values(array_filter(array_map(fn($f) => cm_str($f, 40), $body['formasPagamento'])))
       : ['PIX', 'Cartão de Crédito', 'Débito'];
 
+    $subcat = cm_str($body['subcategoria'] ?? '', 80);
+    $garantia = cm_str($body['garantia'] ?? '', 1200) ?: 'Garantia legal de 90 dias + suporte técnico oficial Casamata.';
+
     $prod = [
       'id' => cm_id('prd'),
       'nome' => $nome,
       'categoria' => $categoria,
-      'descricao' => cm_str($body['descricao'] ?? '', 600),
+      'subcategoria' => $subcat !== '' ? $subcat : null,
+      'descricao' => cm_str($body['descricao'] ?? '', 2500),
       'preco' => $preco,
       'fotoUrl' => cm_url(
         $body['fotoUrl'] ?? '',
@@ -926,6 +1007,10 @@ try {
           ? '/src/assets/images/armaria_bancada_servico_1796825526444.jpg'
           : '/src/assets/images/loja_equipamentos_taticos_1796825527263.jpg'
       ),
+      'galeriaMidia' => $sanitizeGallery($body['galeriaMidia'] ?? []),
+      'caracteristicas' => $sanitizeFeatures($body['caracteristicas'] ?? []),
+      'garantia' => $garantia,
+      'avaliacoes' => [],
       'formasPagamento' => count($formas) > 0 ? $formas : ['PIX', 'Cartão'],
       'estoque' => (int)cm_num($body['estoque'] ?? 0, 0, 100000),
       'destaque' => $visivel ? !empty($body['destaque']) : false,
@@ -941,9 +1026,68 @@ try {
       'createdAt' => cm_now(),
     ];
     if ($promo !== null) $prod['precoPromocional'] = $promo;
+    if ($prod['subcategoria'] === null) unset($prod['subcategoria']);
 
     array_unshift($db['storeProducts'], $prod);
     $commitAndSend($db, ['product' => $prod], 201);
+  }
+
+  if ($method === 'POST' && preg_match('#^/api/store/([^/]+)/reviews$#', $path, $m)) {
+    $id = $m[1];
+    $actor = cm_require_auth($db);
+    $idx = cm_find_index($db['storeProducts'], $id);
+    if ($idx < 0) $sendRead(['error' => 'Produto não encontrado.'], 404);
+
+    $nota = (int)round((float)($body['nota'] ?? 0));
+    $titulo = cm_str($body['titulo'] ?? '', 120);
+    $comentario = cm_str($body['comentario'] ?? '', 1000);
+    if ($nota < 1 || $nota > 5) $sendRead(['error' => 'Selecione uma nota entre 1 e 5 estrelas.'], 400);
+    if (strlen($comentario) < 4) $sendRead(['error' => 'Escreva um comentário com pelo menos 4 caracteres.'], 400);
+
+    $cpfDigits = (string)preg_replace('/\D+/', '', (string)($actor['cpf'] ?? ''));
+    $verified = false;
+    foreach ($db['ecommerceOrders'] ?? [] as $ord) {
+      if (($ord['status'] ?? '') === 'cancelado') continue;
+      $sameBuyer = (($ord['userId'] ?? '') === $actor['id'])
+        || (strlen($cpfDigits) === 11 && preg_replace('/\D+/', '', (string)($ord['clienteCpf'] ?? '')) === $cpfDigits);
+      if (!$sameBuyer) continue;
+      foreach ($ord['items'] ?? [] as $it) {
+        if (($it['productId'] ?? '') === $id) {
+          $verified = true;
+          break 2;
+        }
+      }
+    }
+
+    $review = [
+      'id' => cm_id('rev'),
+      'userId' => $actor['id'],
+      'autorNome' => $actor['nome'],
+      'nota' => $nota,
+      'comentario' => $comentario,
+      'compraVerificada' => $verified,
+      'createdAt' => cm_now(),
+    ];
+    if ($titulo !== '') $review['titulo'] = $titulo;
+
+    if (!isset($db['storeProducts'][$idx]['avaliacoes']) || !is_array($db['storeProducts'][$idx]['avaliacoes'])) {
+      $db['storeProducts'][$idx]['avaliacoes'] = [];
+    }
+    array_unshift($db['storeProducts'][$idx]['avaliacoes'], $review);
+    $commitAndSend($db, ['review' => $review, 'product' => $db['storeProducts'][$idx]], 201);
+  }
+
+  if ($method === 'DELETE' && preg_match('#^/api/store/([^/]+)/reviews/([^/]+)$#', $path, $m)) {
+    $id = $m[1];
+    $revId = $m[2];
+    $actor = cm_require_auth($db);
+    cm_require_roles($actor, ['administrador', 'venda']);
+    $idx = cm_find_index($db['storeProducts'], $id);
+    if ($idx < 0) $sendRead(['error' => 'Produto não encontrado.'], 404);
+    $db['storeProducts'][$idx]['avaliacoes'] = array_values(
+      array_filter($db['storeProducts'][$idx]['avaliacoes'] ?? [], fn($r) => ($r['id'] ?? '') !== $revId)
+    );
+    $commitAndSend($db, ['ok' => true, 'product' => $db['storeProducts'][$idx]]);
   }
 
   if (preg_match('#^/api/store/([^/]+)$#', $path, $m)) {
@@ -963,6 +1107,11 @@ try {
       if (isset($body['categoria']) && in_array($body['categoria'], VALID_STORE_CATS, true)) {
         if ($canAny || in_array($body['categoria'], ['Serviços de Armaria', 'Peças de Armaria'], true)) $p['categoria'] = $body['categoria'];
       }
+      if (isset($body['subcategoria']) && is_string($body['subcategoria'])) {
+        $sub = cm_str($body['subcategoria'], 80);
+        if ($sub === '') unset($p['subcategoria']);
+        else $p['subcategoria'] = $sub;
+      }
       if (isset($body['calibreOuEspecificacao'])) $p['calibreOuEspecificacao'] = cm_str($body['calibreOuEspecificacao'], 80);
       if (isset($body['sku']) && trim((string)$body['sku']) !== '') $p['sku'] = cm_str($body['sku'], 40);
       if (array_key_exists('pesoKg', $body)) $p['pesoKg'] = cm_num($body['pesoKg'], 0.05, 500);
@@ -970,7 +1119,10 @@ try {
       if (array_key_exists('larguraCm', $body)) $p['larguraCm'] = cm_num($body['larguraCm'], 1, 200);
       if (array_key_exists('comprimentoCm', $body)) $p['comprimentoCm'] = cm_num($body['comprimentoCm'], 1, 200);
       if (isset($body['produtoControlado']) && is_bool($body['produtoControlado'])) $p['produtoControlado'] = $body['produtoControlado'];
-      if (isset($body['descricao'])) $p['descricao'] = cm_str($body['descricao'], 600);
+      if (isset($body['descricao'])) $p['descricao'] = cm_str($body['descricao'], 2500);
+      if (isset($body['garantia']) && is_string($body['garantia'])) $p['garantia'] = cm_str($body['garantia'], 1200);
+      if (is_array($body['galeriaMidia'] ?? null)) $p['galeriaMidia'] = $sanitizeGallery($body['galeriaMidia']);
+      if (is_array($body['caracteristicas'] ?? null)) $p['caracteristicas'] = $sanitizeFeatures($body['caracteristicas']);
       if (array_key_exists('preco', $body)) $p['preco'] = cm_num($body['preco'], 0);
       if (array_key_exists('precoPromocional', $body)) {
         if ($body['precoPromocional'] === '' || $body['precoPromocional'] === null || (float)$body['precoPromocional'] <= 0) {
@@ -2108,9 +2260,9 @@ try {
   if ($method === 'GET' && $path === '/api/admin/mysql-migration-script') {
     $actor = cm_require_auth($db);
     cm_require_roles($actor, ['administrador']);
-    $file = dirname(__DIR__) . '/database/migracao_ecommerce_mercadopago.sql';
+    $file = dirname(__DIR__) . '/database/migracao_loja_subcategorias_avaliacoes_consumidor.sql';
     if (!is_file($file)) $sendRead(['error' => 'Arquivo de migração SQL não encontrado.'], 404);
-    $sendRead(['filename' => 'migracao_ecommerce_mercadopago.sql', 'sql' => file_get_contents($file)]);
+    $sendRead(['filename' => 'migracao_loja_subcategorias_avaliacoes_consumidor.sql', 'sql' => file_get_contents($file)]);
   }
 
   if ($method === 'GET' && $path === '/api/admin/env-template') {

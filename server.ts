@@ -229,6 +229,7 @@ function formatPhoneServer(val: unknown): string {
 const VALID_ROLES: UserRole[] = [
   'administrador',
   'filiado',
+  'consumidor',
   'venda',
   'marketing',
   'recepcao',
@@ -541,6 +542,62 @@ app.post('/api/auth/login', (req, res) => {
 
   const token = signToken(user.id);
   res.json({ token, user: toPublicUser(user) });
+});
+
+app.post('/api/auth/register-consumer', (req, res) => {
+  const db = loadDb();
+  const nome = cleanStr(req.body?.nome, 140);
+  const email = cleanStr(req.body?.email, 140).toLowerCase();
+  const cpfDigits = cleanStr(req.body?.cpf, 32).replace(/\D/g, '');
+  const telefone = formatPhoneServer(req.body?.telefone);
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+
+  if (!nome || !email || !email.includes('@')) {
+    res.status(400).json({ error: 'Informe nome completo e um e-mail válido.' });
+    return;
+  }
+  if (cpfDigits.length !== 11) {
+    res.status(400).json({ error: 'Informe um CPF válido com 11 dígitos (xxx.xxx.xxx-xx).' });
+    return;
+  }
+  if (password.length < 6) {
+    res.status(400).json({ error: 'Defina uma senha com pelo menos 6 caracteres.' });
+    return;
+  }
+
+  const cpfFormatted = formatCpfServer(cpfDigits);
+  const existsCpf = db.users.some((u) => u.cpf.replace(/\D/g, '') === cpfDigits);
+  if (existsCpf) {
+    res.status(409).json({
+      error: 'Este CPF já possui cadastro no sistema. Use a opção "Já tenho conta" para entrar.',
+    });
+    return;
+  }
+  const existsEmail = db.users.some((u) => u.email.toLowerCase() === email);
+  if (existsEmail) {
+    res.status(409).json({
+      error: 'Este e-mail já está em uso. Use a opção "Já tenho conta" ou informe outro e-mail.',
+    });
+    return;
+  }
+
+  // Strictly assign ONLY 'consumidor' role server-side (never trust client roles)
+  const newUser = {
+    id: `usr-cons-${crypto.randomUUID().slice(0, 8)}`,
+    nome,
+    email,
+    cpf: cpfFormatted,
+    telefone,
+    roles: ['consumidor'] as UserRole[],
+    ativo: true,
+    passwordHash: hashPassword(password),
+    createdAt: new Date().toISOString(),
+  };
+
+  db.users.push(newUser);
+  saveDb(db);
+  const token = signToken(newUser.id);
+  res.status(201).json({ token, user: toPublicUser(newUser) });
 });
 
 app.get('/api/auth/me', requireAuth, (req: AuthedRequest, res) => {
@@ -1202,6 +1259,42 @@ app.delete('/api/calendar/:id', requireAuth, requireRoles('marketing', 'recepcao
 // VIRTUAL STORE & ARMARIA PARTS (VENDA, RECEPÇÃO, ARMEIRO & ADMIN)
 // =========================================================================
 
+function sanitizeProductGallery(raw: unknown): { id: string; url: string; tipo: 'foto' | 'video'; legenda?: string }[] {
+  if (!Array.isArray(raw)) return [];
+  const out: { id: string; url: string; tipo: 'foto' | 'video'; legenda?: string }[] = [];
+  for (const item of raw.slice(0, 16)) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const url = cleanUrl(obj.url, '');
+    if (!url) continue;
+    const tipo: 'foto' | 'video' =
+      obj.tipo === 'video' || /\.(mp4|webm|ogg|mov)(\?|#|$)/i.test(url) || url.startsWith('data:video/')
+        ? 'video'
+        : 'foto';
+    const legenda = cleanStr(obj.legenda, 120) || undefined;
+    out.push({
+      id: cleanStr(obj.id, 40) || `gmed-${crypto.randomUUID().slice(0, 8)}`,
+      url,
+      tipo,
+      legenda,
+    });
+  }
+  return out;
+}
+
+function sanitizeProductFeatures(raw: unknown): { label: string; valor: string }[] {
+  if (!Array.isArray(raw)) return [];
+  const out: { label: string; valor: string }[] = [];
+  for (const item of raw.slice(0, 30)) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const label = cleanStr(obj.label, 80);
+    const valor = cleanStr(obj.valor, 220);
+    if (label && valor) out.push({ label, valor });
+  }
+  return out;
+}
+
 app.post('/api/store', requireAuth, requireRoles('venda', 'armeiro', 'recepcao'), (req: AuthedRequest, res) => {
   const db = loadDb();
   const actor = req.authUser!;
@@ -1248,7 +1341,8 @@ app.post('/api/store', requireAuth, requireRoles('venda', 'armeiro', 'recepcao')
     id: `prd-${crypto.randomUUID().slice(0, 8)}`,
     nome,
     categoria,
-    descricao: cleanStr(req.body?.descricao, 600),
+    subcategoria: cleanStr(req.body?.subcategoria, 80) || undefined,
+    descricao: cleanStr(req.body?.descricao, 2500),
     preco,
     precoPromocional,
     fotoUrl: cleanUrl(
@@ -1257,6 +1351,12 @@ app.post('/api/store', requireAuth, requireRoles('venda', 'armeiro', 'recepcao')
         ? '/src/assets/images/armaria_bancada_servico_1796825526444.jpg'
         : '/src/assets/images/loja_equipamentos_taticos_1796825527263.jpg'
     ),
+    galeriaMidia: sanitizeProductGallery(req.body?.galeriaMidia),
+    caracteristicas: sanitizeProductFeatures(req.body?.caracteristicas),
+    garantia:
+      cleanStr(req.body?.garantia, 1200) ||
+      'Garantia legal de 90 dias + suporte técnico oficial Casamata.',
+    avaliacoes: [],
     formasPagamento: formasPagamento.length > 0 ? formasPagamento : ['PIX', 'Cartão'],
     estoque: cleanNumber(req.body?.estoque, 0, 100000),
     destaque: visivelNaLoja ? Boolean(req.body?.destaque) : false,
@@ -1311,6 +1411,9 @@ app.patch('/api/store/:id', requireAuth, requireRoles('venda', 'armeiro', 'recep
       product.categoria = nextCat;
     }
   }
+  if (typeof req.body?.subcategoria === 'string') {
+    product.subcategoria = cleanStr(req.body.subcategoria, 80) || undefined;
+  }
   if (typeof req.body?.calibreOuEspecificacao === 'string') {
     product.calibreOuEspecificacao = cleanStr(req.body.calibreOuEspecificacao, 80);
   }
@@ -1324,7 +1427,14 @@ app.patch('/api/store/:id', requireAuth, requireRoles('venda', 'armeiro', 'recep
   if (typeof req.body?.produtoControlado === 'boolean') {
     product.produtoControlado = req.body.produtoControlado;
   }
-  if (typeof req.body?.descricao === 'string') product.descricao = cleanStr(req.body.descricao, 600);
+  if (typeof req.body?.descricao === 'string') product.descricao = cleanStr(req.body.descricao, 2500);
+  if (typeof req.body?.garantia === 'string') product.garantia = cleanStr(req.body.garantia, 1200);
+  if (Array.isArray(req.body?.galeriaMidia)) {
+    product.galeriaMidia = sanitizeProductGallery(req.body.galeriaMidia);
+  }
+  if (Array.isArray(req.body?.caracteristicas)) {
+    product.caracteristicas = sanitizeProductFeatures(req.body.caracteristicas);
+  }
   if (req.body?.preco !== undefined) product.preco = cleanNumber(req.body.preco, 0);
   if (req.body?.precoPromocional !== undefined) {
     product.precoPromocional =
@@ -1350,6 +1460,70 @@ app.patch('/api/store/:id', requireAuth, requireRoles('venda', 'armeiro', 'recep
   saveDb(db);
   res.json({ product });
 });
+
+app.post('/api/store/:id/reviews', requireAuth, (req: AuthedRequest, res) => {
+  const db = loadDb();
+  const product = db.storeProducts.find((p) => p.id === req.params.id);
+  if (!product) {
+    res.status(404).json({ error: 'Produto não encontrado.' });
+    return;
+  }
+  const actor = req.authUser!;
+  const notaRaw = Number(req.body?.nota);
+  const nota = Number.isFinite(notaRaw) ? Math.max(1, Math.min(5, Math.round(notaRaw))) : 0;
+  const titulo = cleanStr(req.body?.titulo, 120) || undefined;
+  const comentario = cleanStr(req.body?.comentario, 1000);
+
+  if (nota < 1 || nota > 5) {
+    res.status(400).json({ error: 'Selecione uma nota entre 1 e 5 estrelas.' });
+    return;
+  }
+  if (comentario.length < 4) {
+    res.status(400).json({ error: 'Escreva um comentário com pelo menos 4 caracteres.' });
+    return;
+  }
+
+  const cpfDigits = actor.cpf.replace(/\D/g, '');
+  const compraVerificada = (db.ecommerceOrders || []).some(
+    (ord) =>
+      ord.status !== 'cancelado' &&
+      (ord.userId === actor.id || (cpfDigits.length === 11 && ord.clienteCpf.replace(/\D/g, '') === cpfDigits)) &&
+      ord.items.some((it) => it.productId === product.id)
+  );
+
+  const review = {
+    id: `rev-${crypto.randomUUID().slice(0, 8)}`,
+    userId: actor.id,
+    autorNome: actor.nome,
+    nota,
+    titulo,
+    comentario,
+    compraVerificada,
+    createdAt: new Date().toISOString(),
+  };
+
+  if (!Array.isArray(product.avaliacoes)) product.avaliacoes = [];
+  product.avaliacoes.unshift(review);
+  saveDb(db);
+  res.status(201).json({ review, product });
+});
+
+app.delete(
+  '/api/store/:id/reviews/:reviewId',
+  requireAuth,
+  requireRoles('administrador', 'venda'),
+  (req: AuthedRequest, res) => {
+    const db = loadDb();
+    const product = db.storeProducts.find((p) => p.id === req.params.id);
+    if (!product) {
+      res.status(404).json({ error: 'Produto não encontrado.' });
+      return;
+    }
+    product.avaliacoes = (product.avaliacoes || []).filter((r) => r.id !== req.params.reviewId);
+    saveDb(db);
+    res.json({ ok: true, product });
+  }
+);
 
 app.delete('/api/store/:id', requireAuth, requireRoles('venda', 'armeiro', 'recepcao'), (req: AuthedRequest, res) => {
   const db = loadDb();
@@ -3032,13 +3206,17 @@ app.get('/api/admin/mysql-script', requireAuth, requireRoles('administrador'), (
 });
 
 app.get('/api/admin/mysql-migration-script', requireAuth, requireRoles('administrador'), (_req, res) => {
-  const sqlFile = path.resolve(process.cwd(), 'database', 'migracao_ecommerce_mercadopago.sql');
+  const sqlFile = path.resolve(
+    process.cwd(),
+    'database',
+    'migracao_loja_subcategorias_avaliacoes_consumidor.sql'
+  );
   if (!fs.existsSync(sqlFile)) {
     res.status(404).json({ error: 'Arquivo de migração SQL não encontrado.' });
     return;
   }
   const content = fs.readFileSync(sqlFile, 'utf-8');
-  res.json({ filename: 'migracao_ecommerce_mercadopago.sql', sql: content });
+  res.json({ filename: 'migracao_loja_subcategorias_avaliacoes_consumidor.sql', sql: content });
 });
 
 app.get('/api/admin/env-template', requireAuth, requireRoles('administrador'), (_req, res) => {

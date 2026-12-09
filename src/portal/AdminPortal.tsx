@@ -168,10 +168,10 @@ export function AdminPortal({
         icon: ShoppingBag,
       });
     }
-    if (hasRole('venda', 'recepcao', 'filiado')) {
+    if (hasRole('venda', 'recepcao', 'filiado', 'consumidor')) {
       list.push({
         id: 'pedidos',
-        label: hasRole('venda', 'recepcao') ? 'Pedidos E-Commerce' : 'Meus Pedidos Online',
+        label: hasRole('venda', 'recepcao') ? 'Pedidos E-Commerce' : 'Meus Pedidos & Rastreio',
         icon: Truck,
       });
     }
@@ -253,6 +253,7 @@ export function AdminPortal({
               >
                 <option value="all">Administrador (Todos os Módulos)</option>
                 <option value="filiado">Visão: Filiado</option>
+                <option value="consumidor">Visão: Consumidor (Loja)</option>
                 <option value="recepcao">Visão: Recepção</option>
                 <option value="instrutor">Visão: Instrutor</option>
                 <option value="armeiro">Visão: Armeiro</option>
@@ -411,35 +412,71 @@ export function AdminPortal({
               </div>
 
               {/* Clean Metric Grid */}
-              <div
-                className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-px rounded-xl overflow-hidden border"
-                style={{ borderColor: theme.surfaceBorder, backgroundColor: theme.surfaceBorder }}
-              >
-                <div className="p-5" style={{ backgroundColor: theme.surfaceBg }}>
-                  <div className="text-xs" style={{ color: theme.textMuted }}>Comandas Abertas</div>
-                  <div className="font-mono-num text-3xl font-bold mt-1" style={{ color: theme.accent }}>
-                    {openComandasCount}
+              {effectiveRoles.length === 1 && effectiveRoles[0] === 'consumidor' ? (
+                <div
+                  className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-px rounded-xl overflow-hidden border"
+                  style={{ borderColor: theme.surfaceBorder, backgroundColor: theme.surfaceBorder }}
+                >
+                  <div className="p-5" style={{ backgroundColor: theme.surfaceBg }}>
+                    <div className="text-xs" style={{ color: theme.textMuted }}>Total de Compras</div>
+                    <div className="font-mono-num text-3xl font-bold mt-1" style={{ color: theme.accent }}>
+                      {(data.ecommerceOrders || []).length}
+                    </div>
+                  </div>
+                  <div className="p-5" style={{ backgroundColor: theme.surfaceBg }}>
+                    <div className="text-xs" style={{ color: theme.textMuted }}>Pedidos em Andamento</div>
+                    <div className="font-mono-num text-3xl font-bold mt-1" style={{ color: theme.textPrimary }}>
+                      {(data.ecommerceOrders || []).filter((o) => o.status !== 'entregue' && o.status !== 'cancelado').length}
+                    </div>
+                  </div>
+                  <div className="p-5" style={{ backgroundColor: theme.surfaceBg }}>
+                    <div className="text-xs" style={{ color: theme.textMuted }}>Pedidos Entregues</div>
+                    <div className="font-mono-num text-3xl font-bold mt-1" style={{ color: theme.textPrimary }}>
+                      {(data.ecommerceOrders || []).filter((o) => o.status === 'entregue').length}
+                    </div>
+                  </div>
+                  <div className="p-5" style={{ backgroundColor: theme.surfaceBg }}>
+                    <div className="text-xs" style={{ color: theme.textMuted }}>Total Investido</div>
+                    <div className="font-mono-num text-3xl font-bold mt-1" style={{ color: theme.textPrimary }}>
+                      {formatCurrency(
+                        (data.ecommerceOrders || [])
+                          .filter((o) => o.status !== 'cancelado')
+                          .reduce((acc, o) => acc + o.total, 0)
+                      )}
+                    </div>
                   </div>
                 </div>
-                <div className="p-5" style={{ backgroundColor: theme.surfaceBg }}>
-                  <div className="text-xs" style={{ color: theme.textMuted }}>Total em Comandas Fechadas</div>
-                  <div className="font-mono-num text-3xl font-bold mt-1" style={{ color: theme.textPrimary }}>
-                    {formatCurrency(totalRevenueClosed)}
+              ) : (
+                <div
+                  className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-px rounded-xl overflow-hidden border"
+                  style={{ borderColor: theme.surfaceBorder, backgroundColor: theme.surfaceBorder }}
+                >
+                  <div className="p-5" style={{ backgroundColor: theme.surfaceBg }}>
+                    <div className="text-xs" style={{ color: theme.textMuted }}>Comandas Abertas</div>
+                    <div className="font-mono-num text-3xl font-bold mt-1" style={{ color: theme.accent }}>
+                      {openComandasCount}
+                    </div>
+                  </div>
+                  <div className="p-5" style={{ backgroundColor: theme.surfaceBg }}>
+                    <div className="text-xs" style={{ color: theme.textMuted }}>Total em Comandas Fechadas</div>
+                    <div className="font-mono-num text-3xl font-bold mt-1" style={{ color: theme.textPrimary }}>
+                      {formatCurrency(totalRevenueClosed)}
+                    </div>
+                  </div>
+                  <div className="p-5" style={{ backgroundColor: theme.surfaceBg }}>
+                    <div className="text-xs" style={{ color: theme.textMuted }}>Chamados em Aberto</div>
+                    <div className="font-mono-num text-3xl font-bold mt-1" style={{ color: theme.textPrimary }}>
+                      {openTicketsCount}
+                    </div>
+                  </div>
+                  <div className="p-5" style={{ backgroundColor: theme.surfaceBg }}>
+                    <div className="text-xs" style={{ color: theme.textMuted }}>Armas na Armaria</div>
+                    <div className="font-mono-num text-3xl font-bold mt-1" style={{ color: theme.textPrimary }}>
+                      {activeGunsmithCount}
+                    </div>
                   </div>
                 </div>
-                <div className="p-5" style={{ backgroundColor: theme.surfaceBg }}>
-                  <div className="text-xs" style={{ color: theme.textMuted }}>Chamados em Aberto</div>
-                  <div className="font-mono-num text-3xl font-bold mt-1" style={{ color: theme.textPrimary }}>
-                    {openTicketsCount}
-                  </div>
-                </div>
-                <div className="p-5" style={{ backgroundColor: theme.surfaceBg }}>
-                  <div className="text-xs" style={{ color: theme.textMuted }}>Armas na Armaria</div>
-                  <div className="font-mono-num text-3xl font-bold mt-1" style={{ color: theme.textPrimary }}>
-                    {activeGunsmithCount}
-                  </div>
-                </div>
-              </div>
+              )}
 
               {/* Quick Module Cards */}
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">

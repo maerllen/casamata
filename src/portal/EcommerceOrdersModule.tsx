@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Check,
   CheckCircle2,
+  Copy,
   Package,
   Search,
   Trash2,
@@ -10,6 +12,19 @@ import { apiRequest, formatCurrency } from '../api';
 import { ORDER_STATUS_META } from '../ecommerceUtils';
 import type { ThemeConfig } from '../themes';
 import type { EcommerceOrder, EcommerceOrderStatus } from '../types';
+
+const ORDER_STEPS: { key: EcommerceOrderStatus; label: string }[] = [
+  { key: 'aguardando_pagamento', label: 'Pedido Realizado' },
+  { key: 'pago', label: 'Pagamento Aprovado' },
+  { key: 'em_separacao', label: 'Em Separação' },
+  { key: 'enviado', label: 'Enviado / Disponível' },
+  { key: 'entregue', label: 'Entregue' },
+];
+
+function getStepIndex(status: EcommerceOrderStatus): number {
+  if (status === 'cancelado') return -1;
+  return ORDER_STEPS.findIndex((s) => s.key === status);
+}
 
 interface EcommerceOrdersModuleProps {
   theme: ThemeConfig;
@@ -50,6 +65,7 @@ export function EcommerceOrdersModule({
   const [notes, setNotes] = useState('');
   const [savingId, setSavingId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   const filtered = useMemo(() => {
@@ -262,6 +278,74 @@ export function EcommerceOrdersModule({
                     </div>
                   </div>
                 </div>
+
+                {/* 5-Stage Visual Order Progress Stepper */}
+                {order.status === 'cancelado' ? (
+                  <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3.5 py-2 text-xs text-red-600 dark:text-red-400 font-medium">
+                    Pedido cancelado — itens físicos devolvidos automaticamente ao estoque.
+                  </div>
+                ) : (
+                  <div className="pt-2">
+                    <div className="grid grid-cols-5 gap-1.5 sm:gap-2">
+                      {ORDER_STEPS.map((step, sIdx) => {
+                        const currentIdx = getStepIndex(order.status);
+                        const completed = currentIdx >= sIdx;
+                        const isCurrent = currentIdx === sIdx;
+                        return (
+                          <div key={step.key} className="space-y-1.5">
+                            <div
+                              className="h-1.5 rounded-full transition-colors"
+                              style={{
+                                backgroundColor: completed ? theme.accent : theme.surfaceBorder,
+                              }}
+                            />
+                            <div
+                              className="text-[10px] sm:text-[11px] leading-tight flex items-center gap-1"
+                              style={{
+                                color: isCurrent
+                                  ? theme.accent
+                                  : completed
+                                    ? theme.textPrimary
+                                    : theme.textMuted,
+                                fontWeight: isCurrent ? 700 : 500,
+                              }}
+                            >
+                              {completed && <Check className="w-3 h-3 shrink-0" />}
+                              <span className="truncate">{step.label}</span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {order.status === 'aguardando_pagamento' && order.pixCopiaECola && (
+                  <div
+                    className="rounded-lg border p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                    style={{ borderColor: theme.surfaceBorder, backgroundColor: theme.pageBg }}
+                  >
+                    <div className="min-w-0">
+                      <div className="font-semibold">PIX Copia e Cola pendente</div>
+                      <div className="font-mono-num text-[11px] truncate" style={{ color: theme.textMuted }}>
+                        {order.pixCopiaECola}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(order.pixCopiaECola || '');
+                        setCopiedId(order.id);
+                        setTimeout(() => setCopiedId(null), 2000);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white cursor-pointer shrink-0"
+                      style={{ backgroundColor: theme.accent }}
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      {copiedId === order.id ? 'Copiado!' : 'Copiar PIX'}
+                    </button>
+                  </div>
+                )}
 
                 {/* Items & Shipping */}
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-3 border-t text-xs" style={{ borderColor: theme.surfaceBorder }}>

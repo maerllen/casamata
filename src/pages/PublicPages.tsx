@@ -32,6 +32,7 @@ import {
   type StoreProduct,
 } from '../types';
 import type { PublicPageId } from '../components/PublicHeaderFooter';
+import { FestiveHeroCard } from '../components/FestiveThemeDecor';
 import { WolfMascotShowcase } from '../components/WolfMascotShowcase';
 
 interface SharedPublicProps {
@@ -83,6 +84,17 @@ export function HomePage({
         >
           {settings.announcementText}
         </div>
+      )}
+
+      {/* Playful Commemorative Hero Banner (Natal, Páscoa, Halloween, etc.) */}
+      {theme.isFestive && (
+        <section className="max-w-7xl mx-auto px-4 sm:px-6 pt-6">
+          <FestiveHeroCard
+            theme={theme}
+            onPrimaryAction={() => onNavigate('loja')}
+            primaryLabel="Ver Loja Virtual Temática"
+          />
+        </section>
       )}
 
       {/* Hero Split — Club Statement + Interactive Wolf Mascot */}

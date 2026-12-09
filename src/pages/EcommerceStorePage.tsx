@@ -6,6 +6,8 @@ import {
   Copy,
   CreditCard,
   ExternalLink,
+  Film,
+  LogIn,
   MapPin,
   Minus,
   Package,
@@ -15,11 +17,14 @@ import {
   ShieldCheck,
   ShoppingBag,
   ShoppingCart,
+  Star,
   Trash2,
   Truck,
+  UserCheck,
+  UserPlus,
   X,
 } from 'lucide-react';
-import { apiRequest, formatCpf, formatCurrency, formatPhone } from '../api';
+import { apiRequest, formatCpf, formatCurrency, formatDateBR, formatPhone, setAuthToken } from '../api';
 import {
   formatCep,
   getEffectiveProductPrice,
@@ -30,6 +35,7 @@ import type { ThemeConfig } from '../themes';
 import {
   STORE_CATEGORIES,
   type EcommerceOrder,
+  type EcommerceOrderStatus,
   type EcommercePaymentMethod,
   type PublicEcommerceConfig,
   type ShippingMethodId,
@@ -39,6 +45,7 @@ import {
   type StoreProduct,
   type UserPublic,
 } from '../types';
+import { FestiveHeroCard } from '../components/FestiveThemeDecor';
 import { isVideoUrl, MediaAsset } from '../portal/ImageField';
 
 export interface CartEntry {
@@ -60,10 +67,72 @@ interface EcommerceStorePageProps {
   cartDrawerOpen: boolean;
   onSetCartDrawerOpen: (open: boolean) => void;
   onRefreshPublic: () => Promise<void>;
+  onAuthenticatedInStore: (user: UserPublic) => Promise<void>;
+  onOpenPortal: () => Promise<void>;
 }
 
 type StoreViewMode = 'catalog' | 'checkout' | 'confirmation';
 type SortOption = 'destaque' | 'menor-preco' | 'maior-preco' | 'nome';
+type PdpTab = 'descricao' | 'caracteristicas' | 'garantias' | 'pagamento' | 'avaliacoes';
+type CheckoutAccountMode = 'login' | 'register-consumer' | 'guest';
+
+const ORDER_STAGES: { key: EcommerceOrderStatus; label: string }[] = [
+  { key: 'aguardando_pagamento', label: 'Pedido Realizado' },
+  { key: 'pago', label: 'Pagamento Aprovado' },
+  { key: 'em_separacao', label: 'Em Separação' },
+  { key: 'enviado', label: 'Enviado / Disponível' },
+  { key: 'entregue', label: 'Entregue' },
+];
+
+const ORDER_STAGE_INDEX: Record<EcommerceOrderStatus, number> = {
+  aguardando_pagamento: 0,
+  pago: 1,
+  em_separacao: 2,
+  enviado: 3,
+  entregue: 4,
+  cancelado: -1,
+};
+
+function OrderProgressTimeline({ status, theme }: { status: EcommerceOrderStatus; theme: ThemeConfig }) {
+  if (status === 'cancelado') {
+    return (
+      <div className="px-3 py-2 rounded-lg text-xs font-semibold bg-red-500/10 border border-red-500/30 text-red-600 dark:text-red-400">
+        Pedido Cancelado
+      </div>
+    );
+  }
+  const activeIdx = ORDER_STAGE_INDEX[status] ?? 0;
+  return (
+    <div className="grid grid-cols-5 gap-1.5 pt-1">
+      {ORDER_STAGES.map((stage, idx) => {
+        const done = idx <= activeIdx;
+        return (
+          <div key={stage.key} className="space-y-1.5">
+            <div
+              className="h-1.5 rounded-full transition-colors"
+              style={{
+                backgroundColor: done ? theme.accent : theme.surfaceBorder,
+              }}
+            />
+            <div
+              className="text-[10px] leading-tight font-semibold"
+              style={{ color: done ? theme.textPrimary : theme.textMuted }}
+            >
+              {stage.label}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function getRatingStats(product: StoreProduct) {
+  const reviews = product.avaliacoes || [];
+  if (reviews.length === 0) return { avg: 0, count: 0 };
+  const sum = reviews.reduce((acc, r) => acc + Number(r.nota || 0), 0);
+  return { avg: Number((sum / reviews.length).toFixed(1)), count: reviews.length };
+}
 
 export function EcommerceStorePage({
   theme,
@@ -78,20 +147,32 @@ export function EcommerceStorePage({
   cartDrawerOpen,
   onSetCartDrawerOpen,
   onRefreshPublic,
+  onAuthenticatedInStore,
+  onOpenPortal,
 }: EcommerceStorePageProps) {
   const [selectedCat, setSelectedCat] = useState<StoreCategory | 'Todos'>('Todos');
+  const [selectedSubcat, setSelectedSubcat] = useState<string>('Todas');
   const [search, setSearch] = useState('');
   const [sortBy, setSortBy] = useState<SortOption>('destaque');
   const [viewMode, setViewMode] = useState<StoreViewMode>('catalog');
   const [addedFeedbackId, setAddedFeedbackId] = useState<string | null>(null);
 
-  // Product Detail Modal (PDP)
-  const [selectedProduct, setSelectedProduct] = useState<StoreProduct | null>(null);
+  // Product Detail Modal (PDP) — store ID so live reviews update immediately
+  const [selectedProductId, setSelectedProductId] = useState<string | null>(null);
+  const [pdpActiveMediaIdx, setPdpActiveMediaIdx] = useState(0);
+  const [pdpActiveTab, setPdpActiveTab] = useState<PdpTab>('descricao');
   const [pdpQty, setPdpQty] = useState(1);
   const [pdpCep, setPdpCep] = useState('');
   const [pdpQuote, setPdpQuote] = useState<ShippingQuoteResponse | null>(null);
   const [pdpQuoteLoading, setPdpQuoteLoading] = useState(false);
   const [pdpQuoteError, setPdpQuoteError] = useState<string | null>(null);
+
+  // Review Form State inside PDP
+  const [reviewNota, setReviewNota] = useState(5);
+  const [reviewTitulo, setReviewTitulo] = useState('');
+  const [reviewComentario, setReviewComentario] = useState('');
+  const [reviewSubmitting, setReviewSubmitting] = useState(false);
+  const [reviewMsg, setReviewMsg] = useState<string | null>(null);
 
   // Cart & Checkout Shipping State
   const [cartCep, setCartCep] = useState('');
@@ -99,6 +180,30 @@ export function EcommerceStorePage({
   const [selectedShippingId, setSelectedShippingId] = useState<ShippingMethodId>('retirada');
   const [shippingLoading, setShippingLoading] = useState(false);
   const [shippingError, setShippingError] = useState<string | null>(null);
+
+  // Checkout Account Identification State
+  const [checkoutAccountMode, setCheckoutAccountMode] = useState<CheckoutAccountMode>('register-consumer');
+  const [inlineLoginCpf, setInlineLoginCpf] = useState('');
+  const [inlineLoginPassword, setInlineLoginPassword] = useState('');
+  const [inlineAuthLoading, setInlineAuthLoading] = useState(false);
+  const [inlineAuthError, setInlineAuthError] = useState<string | null>(null);
+  const [consumerPassword, setConsumerPassword] = useState('');
+  const [consumerPasswordConfirm, setConsumerPasswordConfirm] = useState('');
+
+  // Quick Store Auth Modal (for writing reviews or opening My Orders from catalog)
+  const [storeAuthOpen, setStoreAuthOpen] = useState(false);
+  const [storeAuthTab, setStoreAuthTab] = useState<'login' | 'register'>('login');
+  const [storeRegNome, setStoreRegNome] = useState('');
+  const [storeRegCpf, setStoreRegCpf] = useState('');
+  const [storeRegEmail, setStoreRegEmail] = useState('');
+  const [storeRegTelefone, setStoreRegTelefone] = useState('');
+  const [storeRegPassword, setStoreRegPassword] = useState('');
+
+  // Logged-in My Orders Modal
+  const [myOrdersOpen, setMyOrdersOpen] = useState(false);
+  const [myOrders, setMyOrders] = useState<EcommerceOrder[]>([]);
+  const [myOrdersLoading, setMyOrdersLoading] = useState(false);
+  const [myOrdersError, setMyOrdersError] = useState<string | null>(null);
 
   // Checkout Form State
   const [clienteNome, setClienteNome] = useState(currentUser?.nome || '');
@@ -131,16 +236,31 @@ export function EcommerceStorePage({
   const [trackLoading, setTrackLoading] = useState(false);
   const [trackError, setTrackError] = useState<string | null>(null);
 
+  const selectedProduct = useMemo(
+    () => (selectedProductId ? storeProducts.find((p) => p.id === selectedProductId) || null : null),
+    [selectedProductId, storeProducts]
+  );
+
   useEffect(() => {
     if (currentUser) {
-      if (!clienteNome) setClienteNome(currentUser.nome);
-      if (!clienteCpf) setClienteCpf(currentUser.cpf);
-      if (!clienteEmail) setClienteEmail(currentUser.email);
-      if (!clienteTelefone) setClienteTelefone(currentUser.telefone);
-      if (!numeroCr && currentUser.crNumero) setNumeroCr(currentUser.crNumero);
-      if (!trackCpf) setTrackCpf(currentUser.cpf);
+      setClienteNome((prev) => prev || currentUser.nome);
+      setClienteCpf((prev) => prev || currentUser.cpf);
+      setClienteEmail((prev) => prev || currentUser.email);
+      setClienteTelefone((prev) => prev || currentUser.telefone);
+      if (currentUser.crNumero) setNumeroCr((prev) => prev || currentUser.crNumero || '');
+      setTrackCpf((prev) => prev || currentUser.cpf);
     }
   }, [currentUser]);
+
+  const openProductDetail = (prod: StoreProduct, initialTab: PdpTab = 'descricao') => {
+    setSelectedProductId(prod.id);
+    setPdpActiveMediaIdx(0);
+    setPdpActiveTab(initialTab);
+    setPdpQty(1);
+    setPdpQuote(null);
+    setPdpQuoteError(null);
+    setReviewMsg(null);
+  };
 
   const cfg: PublicEcommerceConfig = ecommerceConfig || {
     razaoSocial: 'CASAMATA CLUBE DE TIRO E CACA LTDA',
@@ -198,17 +318,30 @@ export function EcommerceStorePage({
     [resolvedCart]
   );
 
+  // Available subcategories for the selected category
+  const availableSubcategories = useMemo(() => {
+    const subs = new Set<string>();
+    storeProducts.forEach((p) => {
+      if ((selectedCat === 'Todos' || p.categoria === selectedCat) && p.subcategoria?.trim()) {
+        subs.add(p.subcategoria.trim());
+      }
+    });
+    return Array.from(subs).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  }, [storeProducts, selectedCat]);
+
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = storeProducts.filter((p) => {
       const catOk = selectedCat === 'Todos' || p.categoria === selectedCat;
+      const subOk = selectedSubcat === 'Todas' || (p.subcategoria || '').trim() === selectedSubcat;
       const qOk =
         !q ||
         p.nome.toLowerCase().includes(q) ||
         p.descricao.toLowerCase().includes(q) ||
+        (p.subcategoria || '').toLowerCase().includes(q) ||
         (p.sku || '').toLowerCase().includes(q) ||
         (p.calibreOuEspecificacao || '').toLowerCase().includes(q);
-      return catOk && qOk;
+      return catOk && subOk && qOk;
     });
     return [...list].sort((a, b) => {
       if (sortBy === 'menor-preco') return getEffectiveProductPrice(a) - getEffectiveProductPrice(b);
@@ -216,7 +349,7 @@ export function EcommerceStorePage({
       if (sortBy === 'nome') return a.nome.localeCompare(b.nome, 'pt-BR');
       return (b.destaque ? 1 : 0) - (a.destaque ? 1 : 0);
     });
-  }, [storeProducts, selectedCat, search, sortBy]);
+  }, [storeProducts, selectedCat, selectedSubcat, search, sortBy]);
 
   const triggerAddToCart = (product: StoreProduct, qty = 1, openDrawer = false) => {
     onAddToCart(product, qty);
@@ -226,6 +359,102 @@ export function EcommerceStorePage({
     }, 1500);
     if (openDrawer) {
       onSetCartDrawerOpen(true);
+    }
+  };
+
+  const handleLoadMyOrders = async () => {
+    setMyOrdersOpen(true);
+    setMyOrdersLoading(true);
+    setMyOrdersError(null);
+    try {
+      const res = await apiRequest<{ orders: EcommerceOrder[] }>('/api/ecommerce/orders');
+      setMyOrders(Array.isArray(res.orders) ? res.orders : []);
+    } catch (err) {
+      setMyOrdersError(err instanceof Error ? err.message : 'Erro ao carregar seus pedidos.');
+    } finally {
+      setMyOrdersLoading(false);
+    }
+  };
+
+  const handleInlineLogin = async () => {
+    setInlineAuthError(null);
+    setInlineAuthLoading(true);
+    try {
+      const res = await apiRequest<{ token: string; user: UserPublic }>('/api/auth/login', {
+        method: 'POST',
+        body: { cpf: inlineLoginCpf, password: inlineLoginPassword },
+      });
+      setAuthToken(res.token);
+      setClienteNome(res.user.nome);
+      setClienteCpf(res.user.cpf);
+      setClienteEmail(res.user.email);
+      setClienteTelefone(res.user.telefone);
+      if (res.user.crNumero) setNumeroCr(res.user.crNumero);
+      setTrackCpf(res.user.cpf);
+      await onAuthenticatedInStore(res.user);
+      setInlineLoginPassword('');
+      setStoreAuthOpen(false);
+    } catch (err) {
+      setInlineAuthError(err instanceof Error ? err.message : 'CPF ou senha inválidos.');
+    } finally {
+      setInlineAuthLoading(false);
+    }
+  };
+
+  const handleStoreModalRegister = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setInlineAuthError(null);
+    setInlineAuthLoading(true);
+    try {
+      const res = await apiRequest<{ token: string; user: UserPublic }>('/api/auth/register-consumer', {
+        method: 'POST',
+        body: {
+          nome: storeRegNome,
+          cpf: storeRegCpf,
+          email: storeRegEmail,
+          telefone: storeRegTelefone,
+          password: storeRegPassword,
+        },
+      });
+      setAuthToken(res.token);
+      setClienteNome(res.user.nome);
+      setClienteCpf(res.user.cpf);
+      setClienteEmail(res.user.email);
+      setClienteTelefone(res.user.telefone);
+      setTrackCpf(res.user.cpf);
+      await onAuthenticatedInStore(res.user);
+      setStoreRegPassword('');
+      setStoreAuthOpen(false);
+    } catch (err) {
+      setInlineAuthError(err instanceof Error ? err.message : 'Erro ao criar conta de consumidor.');
+    } finally {
+      setInlineAuthLoading(false);
+    }
+  };
+
+  const handleSubmitReview = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedProduct) return;
+    setReviewMsg(null);
+    setReviewSubmitting(true);
+    try {
+      await apiRequest(`/api/store/${selectedProduct.id}/reviews`, {
+        method: 'POST',
+        body: {
+          nota: reviewNota,
+          titulo: reviewTitulo.trim(),
+          comentario: reviewComentario.trim(),
+        },
+      });
+      setReviewTitulo('');
+      setReviewComentario('');
+      setReviewNota(5);
+      await onRefreshPublic();
+      setReviewMsg('Avaliação publicada com sucesso! Obrigado pelo seu feedback.');
+    } catch (err) {
+      setReviewMsg(err instanceof Error ? err.message : 'Erro ao enviar avaliação.');
+    } finally {
+      setReviewSubmitting(false);
     }
   };
 
@@ -260,7 +489,6 @@ export function EcommerceStorePage({
         if (quote.opcoes.length > 0 && !quote.opcoes.some((o) => o.id === selectedShippingId)) {
           setSelectedShippingId(quote.opcoes[0].id);
         }
-        // Optional best-effort ViaCEP lookup to help user pre-fill address fields
         try {
           const viaRes = await fetch(`https://viacep.com.br/ws/${digits}/json/`);
           if (viaRes.ok) {
@@ -279,7 +507,7 @@ export function EcommerceStorePage({
             }
           }
         } catch {
-          // Offline / CSP blocked fallback — user fills address manually
+          // Offline / CSP fallback — user fills address manually
         }
       } else {
         setPdpQuote(quote);
@@ -294,7 +522,6 @@ export function EcommerceStorePage({
     }
   };
 
-  // Auto-recalculate shipping if cart quantities change after a CEP was already quoted
   useEffect(() => {
     const digits = cartCep.replace(/\D/g, '');
     if (digits.length === 8 && resolvedCart.length > 0 && shippingQuote) {
@@ -343,6 +570,7 @@ export function EcommerceStorePage({
   const handleOpenCheckout = () => {
     onSetCartDrawerOpen(false);
     setCheckoutError(null);
+    setInlineAuthError(null);
     setViewMode('checkout');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -357,8 +585,38 @@ export function EcommerceStorePage({
       return;
     }
 
+    // If user chose "Criar conta de Consumidor na Loja" at checkout and is not yet logged in
+    if (!currentUser && checkoutAccountMode === 'register-consumer') {
+      if (consumerPassword.length < 6) {
+        setCheckoutError('Para criar sua conta de Consumidor, defina uma senha com pelo menos 6 caracteres.');
+        return;
+      }
+      if (consumerPassword !== consumerPasswordConfirm) {
+        setCheckoutError('As senhas informadas para sua conta de Consumidor não conferem.');
+        return;
+      }
+    }
+
     setSubmittingOrder(true);
     try {
+      // Automatically create Consumer account right before placing the order so the order is linked to their userId
+      if (!currentUser && checkoutAccountMode === 'register-consumer') {
+        const regRes = await apiRequest<{ token: string; user: UserPublic }>('/api/auth/register-consumer', {
+          method: 'POST',
+          body: {
+            nome: clienteNome,
+            cpf: clienteCpf,
+            email: clienteEmail,
+            telefone: clienteTelefone,
+            password: consumerPassword,
+          },
+        });
+        setAuthToken(regRes.token);
+        await onAuthenticatedInStore(regRes.user);
+        setConsumerPassword('');
+        setConsumerPasswordConfirm('');
+      }
+
       const res = await apiRequest<{ order: EcommerceOrder }>('/api/ecommerce/orders', {
         method: 'POST',
         body: {
@@ -445,18 +703,32 @@ export function EcommerceStorePage({
 
     return (
       <div className="max-w-4xl mx-auto px-4 sm:px-6 py-10 space-y-6">
-        <button
-          type="button"
-          onClick={() => {
-            setConfirmedOrder(null);
-            setViewMode('catalog');
-          }}
-          className="inline-flex items-center gap-2 text-xs font-semibold cursor-pointer hover:opacity-80"
-          style={{ color: theme.accent }}
-        >
-          <ArrowLeft className="w-4 h-4" />
-          Voltar para a Loja Virtual
-        </button>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              setConfirmedOrder(null);
+              setViewMode('catalog');
+            }}
+            className="inline-flex items-center gap-2 text-xs font-semibold cursor-pointer hover:opacity-80"
+            style={{ color: theme.accent }}
+          >
+            <ArrowLeft className="w-4 h-4" />
+            Voltar para a Loja Virtual
+          </button>
+
+          {currentUser && (
+            <button
+              type="button"
+              onClick={handleLoadMyOrders}
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold border cursor-pointer"
+              style={{ borderColor: theme.accent, color: theme.accent }}
+            >
+              <Package className="w-3.5 h-3.5" />
+              Ver Histórico em Meus Pedidos
+            </button>
+          )}
+        </div>
 
         <div
           className="rounded-xl border p-6 sm:p-8 space-y-6"
@@ -482,6 +754,8 @@ export function EcommerceStorePage({
               {statusInfo.label}
             </div>
           </div>
+
+          <OrderProgressTimeline status={confirmedOrder.status} theme={theme} />
 
           {/* Payment Action Box */}
           {!isPaid ? (
@@ -612,7 +886,7 @@ export function EcommerceStorePage({
               </div>
               <p className="text-xs" style={{ color: theme.textMuted }}>
                 ID Transação Mercado Pago: <strong className="font-mono-num">{confirmedOrder.mercadoPagoPaymentId}</strong>.
-                Você pode acompanhar o status a qualquer momento pelo botão <strong>Rastrear Pedido</strong> usando o número{' '}
+                Você pode acompanhar todas as etapas no menu <strong>Meus Pedidos</strong> ou usando o número{' '}
                 <strong>{confirmedOrder.numero}</strong> e seu CPF.
               </p>
             </div>
@@ -683,7 +957,7 @@ export function EcommerceStorePage({
   }
 
   // =========================================================================
-  // VIEW 2: FULL E-COMMERCE CHECKOUT
+  // VIEW 2: FULL E-COMMERCE CHECKOUT WITH INLINE LOGIN / CONSUMER SIGN-UP
   // =========================================================================
   if (viewMode === 'checkout') {
     return (
@@ -727,13 +1001,208 @@ export function EcommerceStorePage({
           </div>
         ) : (
           <form onSubmit={handleSubmitOrder} className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-            {/* Left Column: Customer, Delivery & Payment */}
+            {/* Left Column: Account ID, Customer, Delivery & Payment */}
             <div className="lg:col-span-8 space-y-6">
               {checkoutError && (
                 <div className="p-4 rounded-lg bg-red-500/10 border border-red-500/30 text-red-600 dark:text-red-400 text-xs font-medium">
                   {checkoutError}
                 </div>
               )}
+
+              {/* Step 0: Identificação / Conta de Consumidor ou Login do Sistema */}
+              <div
+                className="rounded-xl border p-6 space-y-4"
+                style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder }}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="font-display text-xl font-bold">
+                    00. Identificação & Acesso ao Histórico de Compras
+                  </h2>
+                  {currentUser && (
+                    <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 inline-flex items-center gap-1">
+                      <UserCheck className="w-4 h-4" />
+                      Conta conectada
+                    </span>
+                  )}
+                </div>
+
+                {currentUser ? (
+                  <div
+                    className="rounded-lg border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+                    style={{ borderColor: theme.surfaceBorder, backgroundColor: theme.pageBg }}
+                  >
+                    <div className="space-y-0.5">
+                      <div className="font-semibold text-sm" style={{ color: theme.textPrimary }}>
+                        {currentUser.nome}
+                      </div>
+                      <div style={{ color: theme.textMuted }}>
+                        CPF {currentUser.cpf} · {currentUser.email}
+                      </div>
+                      <div style={{ color: theme.textMuted }}>
+                        Este pedido será salvo automaticamente no seu histórico de compras e etapas de envio.
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onOpenPortal()}
+                      className="px-3.5 py-2 rounded-lg text-xs font-semibold border cursor-pointer whitespace-nowrap self-start sm:self-center"
+                      style={{ borderColor: theme.accent, color: theme.accent }}
+                    >
+                      Abrir Meus Pedidos
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    <p className="text-xs" style={{ color: theme.textMuted }}>
+                      Já é filiado ou usuário do sistema Casamata? Entre com seu CPF e senha. Se é sua primeira compra, crie uma{' '}
+                      <strong style={{ color: theme.textPrimary }}>Conta de Consumidor da Loja</strong> para acompanhar seu histórico e cada etapa do pedido.
+                    </p>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCheckoutAccountMode('register-consumer');
+                          setInlineAuthError(null);
+                        }}
+                        className="p-3 rounded-lg border text-left text-xs font-semibold cursor-pointer transition-colors"
+                        style={{
+                          borderColor: checkoutAccountMode === 'register-consumer' ? theme.accent : theme.surfaceBorder,
+                          backgroundColor: checkoutAccountMode === 'register-consumer' ? theme.accentSoft : theme.pageBg,
+                        }}
+                      >
+                        <div className="flex items-center gap-1.5" style={{ color: theme.textPrimary }}>
+                          <UserPlus className="w-3.5 h-3.5" style={{ color: theme.accent }} />
+                          Criar conta na Loja
+                        </div>
+                        <div className="font-normal mt-0.5" style={{ color: theme.textMuted }}>
+                          Perfil Consumidor (histórico e rastreio)
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCheckoutAccountMode('login');
+                          setInlineAuthError(null);
+                        }}
+                        className="p-3 rounded-lg border text-left text-xs font-semibold cursor-pointer transition-colors"
+                        style={{
+                          borderColor: checkoutAccountMode === 'login' ? theme.accent : theme.surfaceBorder,
+                          backgroundColor: checkoutAccountMode === 'login' ? theme.accentSoft : theme.pageBg,
+                        }}
+                      >
+                        <div className="flex items-center gap-1.5" style={{ color: theme.textPrimary }}>
+                          <LogIn className="w-3.5 h-3.5" style={{ color: theme.accent }} />
+                          Já tenho conta
+                        </div>
+                        <div className="font-normal mt-0.5" style={{ color: theme.textMuted }}>
+                          Usar login de Filiado, Staff ou Consumidor
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCheckoutAccountMode('guest');
+                          setInlineAuthError(null);
+                        }}
+                        className="p-3 rounded-lg border text-left text-xs font-semibold cursor-pointer transition-colors"
+                        style={{
+                          borderColor: checkoutAccountMode === 'guest' ? theme.accent : theme.surfaceBorder,
+                          backgroundColor: checkoutAccountMode === 'guest' ? theme.accentSoft : theme.pageBg,
+                        }}
+                      >
+                        <div style={{ color: theme.textPrimary }}>Comprar sem conta</div>
+                        <div className="font-normal mt-0.5" style={{ color: theme.textMuted }}>
+                          Acompanhamento apenas por Nº + CPF
+                        </div>
+                      </button>
+                    </div>
+
+                    {checkoutAccountMode === 'login' && (
+                      <div
+                        className="rounded-lg border p-4 space-y-3"
+                        style={{ borderColor: theme.surfaceBorder, backgroundColor: theme.pageBg }}
+                      >
+                        <div className="text-xs font-semibold">Entrar com seus dados do sistema Casamata</div>
+                        {inlineAuthError && (
+                          <div className="text-xs text-red-500 font-medium">{inlineAuthError}</div>
+                        )}
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                          <input
+                            type="text"
+                            value={inlineLoginCpf}
+                            onChange={(e) => setInlineLoginCpf(formatCpf(e.target.value))}
+                            placeholder="CPF (000.000.000-00)"
+                            className="px-3 py-2 rounded-lg border text-xs font-mono-num"
+                            style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder, color: theme.textPrimary }}
+                          />
+                          <input
+                            type="password"
+                            value={inlineLoginPassword}
+                            onChange={(e) => setInlineLoginPassword(e.target.value)}
+                            placeholder="Sua senha"
+                            className="px-3 py-2 rounded-lg border text-xs"
+                            style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder, color: theme.textPrimary }}
+                          />
+                          <button
+                            type="button"
+                            disabled={inlineAuthLoading}
+                            onClick={handleInlineLogin}
+                            className="px-4 py-2 rounded-lg text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
+                            style={{ backgroundColor: theme.accent }}
+                          >
+                            {inlineAuthLoading ? 'Entrando...' : 'Entrar e Preencher Dados'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {checkoutAccountMode === 'register-consumer' && (
+                      <div
+                        className="rounded-lg border p-4 space-y-3"
+                        style={{ borderColor: theme.surfaceBorder, backgroundColor: theme.pageBg }}
+                      >
+                        <div className="text-xs font-semibold">
+                          Defina uma senha para sua Conta de Consumidor (criada junto com o pedido)
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label className="block text-[11px] font-medium mb-1">Senha de acesso (mín. 6 caracteres) *</label>
+                            <input
+                              type="password"
+                              required
+                              minLength={6}
+                              value={consumerPassword}
+                              onChange={(e) => setConsumerPassword(e.target.value)}
+                              placeholder="Crie uma senha para acessar seus pedidos"
+                              className="w-full px-3 py-2 rounded-lg border text-xs"
+                              style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder, color: theme.textPrimary }}
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-medium mb-1">Confirmar Senha *</label>
+                            <input
+                              type="password"
+                              required
+                              minLength={6}
+                              value={consumerPasswordConfirm}
+                              onChange={(e) => setConsumerPasswordConfirm(e.target.value)}
+                              placeholder="Repita a senha"
+                              className="w-full px-3 py-2 rounded-lg border text-xs"
+                              style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder, color: theme.textPrimary }}
+                            />
+                          </div>
+                        </div>
+                        <p className="text-[11px]" style={{ color: theme.textMuted }}>
+                          O login da sua conta de Consumidor será seu CPF informado abaixo. Você terá acesso exclusivo ao histórico de compras, notas, código de rastreio e etapas do pedido.
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
 
               {/* Step 1: Dados do Comprador */}
               <div
@@ -842,9 +1311,7 @@ export function EcommerceStorePage({
                   </button>
                 </div>
 
-                {shippingError && (
-                  <p className="text-xs text-red-500">{shippingError}</p>
-                )}
+                {shippingError && <p className="text-xs text-red-500">{shippingError}</p>}
 
                 {hasControlledInCart && (
                   <div className="p-3.5 rounded-lg border text-xs" style={{ borderColor: theme.surfaceBorder, backgroundColor: theme.pageBg, color: theme.textMuted }}>
@@ -853,7 +1320,6 @@ export function EcommerceStorePage({
                   </div>
                 )}
 
-                {/* Shipping Options */}
                 <div className="space-y-2.5">
                   {(shippingQuote?.opcoes || [
                     {
@@ -906,7 +1372,6 @@ export function EcommerceStorePage({
                   })}
                 </div>
 
-                {/* Delivery Address Fields (when not Retirada) */}
                 {selectedShippingId !== 'retirada' && (
                   <div className="grid grid-cols-1 sm:grid-cols-6 gap-3 pt-3 border-t" style={{ borderColor: theme.surfaceBorder }}>
                     <div className="sm:col-span-4">
@@ -1150,7 +1615,11 @@ export function EcommerceStorePage({
                 style={{ backgroundColor: theme.accent }}
               >
                 <CreditCard className="w-4 h-4" />
-                {submittingOrder ? 'Processando Pedido...' : 'Confirmar Pedido e Pagar'}
+                {submittingOrder
+                  ? 'Processando Pedido...'
+                  : !currentUser && checkoutAccountMode === 'register-consumer'
+                    ? 'Criar Conta e Finalizar Pedido'
+                    : 'Confirmar Pedido e Pagar'}
               </button>
 
               <p className="text-[11px] text-center" style={{ color: theme.textMuted }}>
@@ -1163,12 +1632,29 @@ export function EcommerceStorePage({
     );
   }
 
+  // Build media list for active PDP modal
+  const pdpMediaItems = selectedProduct
+    ? [
+        {
+          id: 'primary',
+          url: selectedProduct.fotoUrl,
+          tipo: isVideoUrl(selectedProduct.fotoUrl) ? ('video' as const) : ('foto' as const),
+          legenda: selectedProduct.nome,
+        },
+        ...(selectedProduct.galeriaMidia || []),
+      ]
+    : [];
+  const activePdpMedia = pdpMediaItems[pdpActiveMediaIdx] || pdpMediaItems[0];
+
   // =========================================================================
-  // VIEW 1: E-COMMERCE CATALOG + PDP MODAL + CART DRAWER + ORDER TRACKER
+  // VIEW 1: E-COMMERCE CATALOG + RICH PDP MODAL + CART DRAWER + MY ORDERS
   // =========================================================================
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 space-y-8">
-      {/* Slim Store Benefits Strip */}
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-8">
+      {/* Compact Festive Storefront Banner when holiday theme is active */}
+      {theme.isFestive && <FestiveHeroCard theme={theme} compact />}
+
+      {/* Slim Store Benefits & Customer Account Strip */}
       <div
         className="rounded-lg border px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs"
         style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder, color: theme.textMuted }}
@@ -1193,14 +1679,43 @@ export function EcommerceStorePage({
             </>
           )}
         </div>
-        <button
-          type="button"
-          onClick={() => setTrackOpen(true)}
-          className="font-semibold underline underline-offset-4 cursor-pointer whitespace-nowrap"
-          style={{ color: theme.textPrimary }}
-        >
-          Acompanhar / Rastrear Pedido
-        </button>
+
+        <div className="flex flex-wrap items-center gap-3">
+          {currentUser ? (
+            <button
+              type="button"
+              onClick={handleLoadMyOrders}
+              className="font-semibold underline underline-offset-4 cursor-pointer whitespace-nowrap inline-flex items-center gap-1"
+              style={{ color: theme.accent }}
+            >
+              <Package className="w-3.5 h-3.5" />
+              Meus Pedidos ({currentUser.nome.split(' ')[0]})
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setStoreAuthTab('login');
+                setInlineAuthError(null);
+                setStoreAuthOpen(true);
+              }}
+              className="font-semibold underline underline-offset-4 cursor-pointer whitespace-nowrap inline-flex items-center gap-1"
+              style={{ color: theme.accent }}
+            >
+              <LogIn className="w-3.5 h-3.5" />
+              Entrar / Criar Conta Consumidor
+            </button>
+          )}
+          <span aria-hidden="true">·</span>
+          <button
+            type="button"
+            onClick={() => setTrackOpen(true)}
+            className="font-semibold underline underline-offset-4 cursor-pointer whitespace-nowrap"
+            style={{ color: theme.textPrimary }}
+          >
+            Rastrear Pedido
+          </button>
+        </div>
       </div>
 
       {/* Storefront Header & Controls */}
@@ -1224,7 +1739,7 @@ export function EcommerceStorePage({
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar produto, SKU ou calibre..."
+              placeholder="Buscar produto, subcategoria ou SKU..."
               className="pl-9 pr-3.5 py-2.5 rounded-lg border text-sm w-full sm:w-64"
               style={{
                 backgroundColor: theme.surfaceBg,
@@ -1264,23 +1779,63 @@ export function EcommerceStorePage({
         </div>
       </div>
 
-      {/* Category Filter Buttons */}
-      <div className="flex flex-wrap items-center gap-2">
-        {(['Todos', ...STORE_CATEGORIES] as const).map((cat) => (
-          <button
-            key={cat}
-            type="button"
-            onClick={() => setSelectedCat(cat)}
-            className="px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
-            style={{
-              backgroundColor: selectedCat === cat ? theme.accent : theme.surfaceBg,
-              color: selectedCat === cat ? '#FFFFFF' : theme.textPrimary,
-              border: `1px solid ${selectedCat === cat ? theme.accent : theme.surfaceBorder}`,
-            }}
-          >
-            {cat}
-          </button>
-        ))}
+      {/* Category & Subcategory Filter Bars */}
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          {(['Todos', ...STORE_CATEGORIES] as const).map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => {
+                setSelectedCat(cat);
+                setSelectedSubcat('Todas');
+              }}
+              className="px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+              style={{
+                backgroundColor: selectedCat === cat ? theme.accent : theme.surfaceBg,
+                color: selectedCat === cat ? '#FFFFFF' : theme.textPrimary,
+                border: `1px solid ${selectedCat === cat ? theme.accent : theme.surfaceBorder}`,
+              }}
+            >
+              {cat}
+            </button>
+          ))}
+        </div>
+
+        {availableSubcategories.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 pt-1">
+            <span className="text-[11px] font-semibold mr-1" style={{ color: theme.textMuted }}>
+              Subcategorias:
+            </span>
+            <button
+              type="button"
+              onClick={() => setSelectedSubcat('Todas')}
+              className="px-2.5 py-1 rounded-md text-[11px] font-semibold border cursor-pointer transition-colors"
+              style={{
+                backgroundColor: selectedSubcat === 'Todas' ? theme.accentSoft : 'transparent',
+                color: selectedSubcat === 'Todas' ? theme.accent : theme.textMuted,
+                borderColor: selectedSubcat === 'Todas' ? theme.accent : theme.surfaceBorder,
+              }}
+            >
+              Todas
+            </button>
+            {availableSubcategories.map((sub) => (
+              <button
+                key={sub}
+                type="button"
+                onClick={() => setSelectedSubcat(sub)}
+                className="px-2.5 py-1 rounded-md text-[11px] font-semibold border cursor-pointer transition-colors"
+                style={{
+                  backgroundColor: selectedSubcat === sub ? theme.accentSoft : 'transparent',
+                  color: selectedSubcat === sub ? theme.accent : theme.textMuted,
+                  borderColor: selectedSubcat === sub ? theme.accent : theme.surfaceBorder,
+                }}
+              >
+                {sub}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Product Grid */}
@@ -1303,6 +1858,8 @@ export function EcommerceStorePage({
             const outOfStock = !isService && prod.estoque <= 0;
             const controlled = isProductControlled(prod);
             const justAdded = addedFeedbackId === prod.id;
+            const rating = getRatingStats(prod);
+            const extraMedia = prod.galeriaMidia?.length || 0;
 
             return (
               <article
@@ -1313,27 +1870,28 @@ export function EcommerceStorePage({
                 <div>
                   <button
                     type="button"
-                    onClick={() => {
-                      setSelectedProduct(prod);
-                      setPdpQty(1);
-                      setPdpQuote(null);
-                      setPdpQuoteError(null);
-                    }}
-                    className="block w-full aspect-[4/3] overflow-hidden cursor-pointer text-left"
+                    onClick={() => openProductDetail(prod)}
+                    className="block w-full aspect-[4/3] overflow-hidden cursor-pointer text-left relative"
                   >
                     <MediaAsset
                       src={prod.fotoUrl}
                       alt={prod.nome}
-                      controls={isVideoUrl(prod.fotoUrl)}
-                      muted={false}
+                      controls={false}
+                      muted
                       className="w-full h-full object-cover"
                     />
+                    {extraMedia > 0 && (
+                      <span className="absolute bottom-2.5 right-2.5 px-2 py-0.5 rounded bg-black/70 text-white text-[10px] font-semibold">
+                        +{extraMedia} foto/vídeo
+                      </span>
+                    )}
                   </button>
 
                   <div className="p-5 space-y-2">
                     <div className="text-xs flex items-center justify-between gap-2" style={{ color: theme.textMuted }}>
                       <span className="truncate">
                         <strong style={{ color: theme.accent }}>{prod.categoria}</strong>
+                        {prod.subcategoria ? ` › ${prod.subcategoria}` : ''}
                         {controlled && ' · Retirada c/ CR'}
                       </span>
                       <span className="font-mono-num shrink-0">
@@ -1343,11 +1901,7 @@ export function EcommerceStorePage({
 
                     <button
                       type="button"
-                      onClick={() => {
-                        setSelectedProduct(prod);
-                        setPdpQty(1);
-                        setPdpQuote(null);
-                      }}
+                      onClick={() => openProductDetail(prod)}
                       className="text-left cursor-pointer hover:opacity-80"
                     >
                       <h2 className="font-display text-xl font-bold leading-snug" style={{ color: theme.textPrimary }}>
@@ -1355,11 +1909,27 @@ export function EcommerceStorePage({
                       </h2>
                     </button>
 
-                    {prod.calibreOuEspecificacao && (
-                      <div className="text-xs" style={{ color: theme.textMuted }}>
-                        {prod.calibreOuEspecificacao}
-                      </div>
-                    )}
+                    <div className="flex flex-wrap items-center gap-x-2 text-xs" style={{ color: theme.textMuted }}>
+                      {rating.count > 0 ? (
+                        <button
+                          type="button"
+                          onClick={() => openProductDetail(prod, 'avaliacoes')}
+                          className="inline-flex items-center gap-1 font-semibold text-amber-500 cursor-pointer hover:underline"
+                        >
+                          <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                          <span className="font-mono-num">{rating.avg.toFixed(1)}</span>
+                          <span style={{ color: theme.textMuted }}>({rating.count})</span>
+                        </button>
+                      ) : (
+                        <span>Sem avaliações ainda</span>
+                      )}
+                      {prod.calibreOuEspecificacao && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="truncate">{prod.calibreOuEspecificacao}</span>
+                        </>
+                      )}
+                    </div>
 
                     <p className="text-xs leading-relaxed line-clamp-2" style={{ color: theme.textMuted }}>
                       {prod.descricao}
@@ -1403,15 +1973,11 @@ export function EcommerceStorePage({
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
-                        setSelectedProduct(prod);
-                        setPdpQty(1);
-                        setPdpQuote(null);
-                      }}
+                      onClick={() => openProductDetail(prod)}
                       className="col-span-2 py-2.5 px-3 rounded-lg text-xs font-semibold border cursor-pointer hover:opacity-80 whitespace-nowrap"
                       style={{ borderColor: theme.surfaceBorder, color: theme.textPrimary }}
                     >
-                      Detalhes
+                      Ver Detalhes
                     </button>
                   </div>
                 </div>
@@ -1422,26 +1988,28 @@ export function EcommerceStorePage({
       )}
 
       {/* ================================================================= */}
-      {/* PRODUCT DETAIL MODAL (PDP + INLINE SHIPPING SIMULATOR)            */}
+      {/* FULL PRODUCT DETAIL MODAL (GALLERY + 5 DETAIL TABS + REVIEWS)     */}
       {/* ================================================================= */}
       {selectedProduct && (
         <div
-          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4 overflow-y-auto"
-          onClick={() => setSelectedProduct(null)}
+          className="fixed inset-0 z-50 bg-black/65 flex items-start justify-center p-4 overflow-y-auto"
+          onClick={() => setSelectedProductId(null)}
         >
           <div
-            className="w-full max-w-4xl rounded-xl border overflow-hidden my-8"
+            className="w-full max-w-5xl rounded-xl border overflow-hidden my-6"
             style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder, color: theme.textPrimary }}
             onClick={(e) => e.stopPropagation()}
           >
+            {/* Modal Top Bar */}
             <div className="flex items-center justify-between px-6 py-4 border-b" style={{ borderColor: theme.surfaceBorder }}>
               <div className="text-xs" style={{ color: theme.textMuted }}>
-                {selectedProduct.categoria}
+                <strong style={{ color: theme.accent }}>{selectedProduct.categoria}</strong>
+                {selectedProduct.subcategoria ? ` › ${selectedProduct.subcategoria}` : ''}
                 {selectedProduct.sku ? ` · SKU ${selectedProduct.sku}` : ''}
               </div>
               <button
                 type="button"
-                onClick={() => setSelectedProduct(null)}
+                onClick={() => setSelectedProductId(null)}
                 aria-label="Fechar detalhes"
                 className="p-1.5 rounded-lg hover:bg-black/10 cursor-pointer"
               >
@@ -1449,35 +2017,93 @@ export function EcommerceStorePage({
               </button>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 p-6">
-              <div className="space-y-3">
-                <div className="aspect-[4/3] rounded-lg overflow-hidden border" style={{ borderColor: theme.surfaceBorder }}>
-                  <MediaAsset
-                    src={selectedProduct.fotoUrl}
-                    alt={selectedProduct.nome}
-                    controls={isVideoUrl(selectedProduct.fotoUrl)}
-                    muted={false}
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-                <div className="text-xs space-y-1" style={{ color: theme.textMuted }}>
-                  {selectedProduct.calibreOuEspecificacao && (
-                    <div>Especificação: <strong style={{ color: theme.textPrimary }}>{selectedProduct.calibreOuEspecificacao}</strong></div>
+            {/* Top Split: Multi-Photo/Video Gallery + Purchase Box */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 p-6">
+              {/* Media Gallery */}
+              <div className="lg:col-span-6 space-y-3">
+                <div className="aspect-[4/3] rounded-lg overflow-hidden border bg-black/10" style={{ borderColor: theme.surfaceBorder }}>
+                  {activePdpMedia && (
+                    <MediaAsset
+                      key={activePdpMedia.url}
+                      src={activePdpMedia.url}
+                      alt={activePdpMedia.legenda || selectedProduct.nome}
+                      controls={activePdpMedia.tipo === 'video' || isVideoUrl(activePdpMedia.url)}
+                      muted={false}
+                      className="w-full h-full object-cover"
+                    />
                   )}
-                  <div>
-                    Peso estimado: <span className="font-mono-num">{selectedProduct.pesoKg || 0.5} kg</span>
-                    {selectedProduct.alturaCm ? ` · ${selectedProduct.alturaCm}×${selectedProduct.larguraCm}×${selectedProduct.comprimentoCm} cm` : ''}
-                  </div>
                 </div>
+
+                {activePdpMedia?.legenda && activePdpMedia.id !== 'primary' && (
+                  <div className="text-xs text-center" style={{ color: theme.textMuted }}>
+                    {activePdpMedia.legenda}
+                  </div>
+                )}
+
+                {pdpMediaItems.length > 1 && (
+                  <div className="grid grid-cols-5 gap-2">
+                    {pdpMediaItems.map((media, idx) => {
+                      const active = idx === pdpActiveMediaIdx;
+                      const isVid = media.tipo === 'video' || isVideoUrl(media.url);
+                      return (
+                        <button
+                          key={media.id}
+                          type="button"
+                          onClick={() => setPdpActiveMediaIdx(idx)}
+                          className="relative aspect-square rounded-lg overflow-hidden border-2 cursor-pointer bg-black/15"
+                          style={{ borderColor: active ? theme.accent : theme.surfaceBorder }}
+                        >
+                          <MediaAsset
+                            src={media.url}
+                            alt={media.legenda || `Mídia ${idx + 1}`}
+                            muted
+                            controls={false}
+                            className="w-full h-full object-cover"
+                          />
+                          {isVid && (
+                            <span className="absolute inset-0 bg-black/35 flex items-center justify-center text-white">
+                              <Film className="w-4 h-4" />
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
-              <div className="space-y-4">
-                <h2 className="font-display text-2xl sm:text-3xl font-extrabold leading-tight">
-                  {selectedProduct.nome}
-                </h2>
-                <p className="text-sm leading-relaxed" style={{ color: theme.textMuted }}>
-                  {selectedProduct.descricao}
-                </p>
+              {/* Contiguous Purchase Module */}
+              <div className="lg:col-span-6 space-y-4">
+                <div className="space-y-1.5">
+                  <h2 className="font-display text-2xl sm:text-3xl font-extrabold leading-tight">
+                    {selectedProduct.nome}
+                  </h2>
+                  {(() => {
+                    const stats = getRatingStats(selectedProduct);
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => setPdpActiveTab('avaliacoes')}
+                        className="inline-flex items-center gap-1.5 text-xs cursor-pointer hover:underline"
+                        style={{ color: theme.textMuted }}
+                      >
+                        <span className="inline-flex items-center gap-0.5 text-amber-500">
+                          {[1, 2, 3, 4, 5].map((s) => (
+                            <Star
+                              key={s}
+                              className={`w-3.5 h-3.5 ${
+                                s <= Math.round(stats.avg) ? 'fill-amber-400 text-amber-400' : 'opacity-30'
+                              }`}
+                            />
+                          ))}
+                        </span>
+                        <span className="font-semibold" style={{ color: theme.textPrimary }}>
+                          {stats.count > 0 ? `${stats.avg.toFixed(1)} (${stats.count} avaliações)` : 'Avalie este produto'}
+                        </span>
+                      </button>
+                    );
+                  })()}
+                </div>
 
                 <div className="p-4 rounded-lg border space-y-1 font-mono-num" style={{ borderColor: theme.surfaceBorder, backgroundColor: theme.pageBg }}>
                   <div className="flex items-baseline gap-2">
@@ -1541,7 +2167,7 @@ export function EcommerceStorePage({
                     disabled={selectedProduct.categoria !== 'Serviços de Armaria' && selectedProduct.estoque <= 0}
                     onClick={() => {
                       triggerAddToCart(selectedProduct, pdpQty, true);
-                      setSelectedProduct(null);
+                      setSelectedProductId(null);
                     }}
                     className="flex-1 py-3 px-4 rounded-lg text-xs font-semibold text-white cursor-pointer disabled:opacity-40 inline-flex items-center justify-center gap-2"
                     style={{ backgroundColor: theme.accent }}
@@ -1552,7 +2178,7 @@ export function EcommerceStorePage({
                 </div>
 
                 {/* Inline Shipping Simulator */}
-                <div className="pt-4 border-t space-y-2.5" style={{ borderColor: theme.surfaceBorder }}>
+                <div className="pt-3 border-t space-y-2.5" style={{ borderColor: theme.surfaceBorder }}>
                   <div className="text-xs font-semibold flex items-center gap-1.5">
                     <Truck className="w-4 h-4" style={{ color: theme.accent }} />
                     Simular Frete e Prazo
@@ -1602,6 +2228,324 @@ export function EcommerceStorePage({
                 </div>
               </div>
             </div>
+
+            {/* 5 Structured Product Detail Tabs */}
+            <div className="border-t px-6 pb-6" style={{ borderColor: theme.surfaceBorder }}>
+              <div className="flex flex-wrap gap-1 border-b -mx-6 px-6 pt-2" style={{ borderColor: theme.surfaceBorder }}>
+                {([
+                  { id: 'descricao', label: 'Descrição Geral' },
+                  { id: 'caracteristicas', label: 'Características' },
+                  { id: 'garantias', label: 'Garantias' },
+                  { id: 'pagamento', label: 'Formas de Pagamento' },
+                  { id: 'avaliacoes', label: `Avaliações (${selectedProduct.avaliacoes?.length || 0})` },
+                ] as { id: PdpTab; label: string }[]).map((tab) => {
+                  const active = pdpActiveTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setPdpActiveTab(tab.id)}
+                      className="px-3.5 py-2.5 text-xs font-semibold border-b-2 cursor-pointer transition-colors whitespace-nowrap"
+                      style={{
+                        borderColor: active ? theme.accent : 'transparent',
+                        color: active ? theme.accent : theme.textMuted,
+                      }}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="pt-5">
+                {pdpActiveTab === 'descricao' && (
+                  <div className="space-y-3 text-sm leading-relaxed" style={{ color: theme.textMuted }}>
+                    <h3 className="font-display text-lg font-bold" style={{ color: theme.textPrimary }}>
+                      Sobre {selectedProduct.nome}
+                    </h3>
+                    <p className="whitespace-pre-line">{selectedProduct.descricao}</p>
+                    {selectedProduct.calibreOuEspecificacao && (
+                      <div className="text-xs pt-1">
+                        Especificação principal:{' '}
+                        <strong style={{ color: theme.textPrimary }}>{selectedProduct.calibreOuEspecificacao}</strong>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {pdpActiveTab === 'caracteristicas' && (
+                  <div className="space-y-3">
+                    <h3 className="font-display text-lg font-bold" style={{ color: theme.textPrimary }}>
+                      Ficha Técnica & Características
+                    </h3>
+                    <div className="rounded-lg border overflow-hidden text-xs" style={{ borderColor: theme.surfaceBorder }}>
+                      {[
+                        { label: 'Categoria', valor: selectedProduct.categoria },
+                        ...(selectedProduct.subcategoria
+                          ? [{ label: 'Subcategoria', valor: selectedProduct.subcategoria }]
+                          : []),
+                        ...(selectedProduct.sku ? [{ label: 'Código SKU', valor: selectedProduct.sku }] : []),
+                        ...(selectedProduct.calibreOuEspecificacao
+                          ? [{ label: 'Especificação / Calibre', valor: selectedProduct.calibreOuEspecificacao }]
+                          : []),
+                        ...(selectedProduct.caracteristicas || []),
+                        {
+                          label: 'Peso e Embalagem',
+                          valor: `${selectedProduct.pesoKg || 0.5} kg${
+                            selectedProduct.alturaCm
+                              ? ` · ${selectedProduct.alturaCm}×${selectedProduct.larguraCm}×${selectedProduct.comprimentoCm} cm`
+                              : ''
+                          }`,
+                        },
+                      ].map((row, idx) => (
+                        <div
+                          key={`${row.label}-${idx}`}
+                          className="grid grid-cols-1 sm:grid-cols-3 gap-2 px-4 py-2.5 border-b last:border-b-0"
+                          style={{
+                            borderColor: theme.surfaceBorder,
+                            backgroundColor: idx % 2 === 0 ? theme.pageBg : 'transparent',
+                          }}
+                        >
+                          <div className="font-semibold" style={{ color: theme.textPrimary }}>
+                            {row.label}
+                          </div>
+                          <div className="sm:col-span-2" style={{ color: theme.textMuted }}>
+                            {row.valor}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {pdpActiveTab === 'garantias' && (
+                  <div className="space-y-3 text-xs leading-relaxed">
+                    <div className="flex items-center gap-2 font-display text-lg font-bold" style={{ color: theme.textPrimary }}>
+                      <ShieldCheck className="w-5 h-5" style={{ color: theme.accent }} />
+                      Garantia & Política de Troca Casamata
+                    </div>
+                    <div
+                      className="rounded-lg border p-4 space-y-2"
+                      style={{ borderColor: theme.surfaceBorder, backgroundColor: theme.pageBg }}
+                    >
+                      <p className="text-sm" style={{ color: theme.textPrimary }}>
+                        {selectedProduct.garantia ||
+                          'Garantia oficial de 12 meses contra defeitos de fabricação junto ao fabricante e suporte técnico na unidade Casamata em Betim - MG.'}
+                      </p>
+                      <p style={{ color: theme.textMuted }}>
+                        Direito de arrependimento e devolução em até 7 dias corridos após o recebimento para compras online (Art. 49 do CDC). Todos os produtos acompanham Nota Fiscal emitida por {cfg.razaoSocial} (CNPJ {cfg.cnpj}).
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                {pdpActiveTab === 'pagamento' && (
+                  <div className="space-y-4 text-xs">
+                    <h3 className="font-display text-lg font-bold" style={{ color: theme.textPrimary }}>
+                      Formas de Pagamento — Mercado Pago
+                    </h3>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div className="rounded-lg border p-4 space-y-2" style={{ borderColor: theme.surfaceBorder, backgroundColor: theme.pageBg }}>
+                        <div className="font-semibold text-sm">À Vista (PIX e Boleto)</div>
+                        {cfg.aceitaPix && (
+                          <div className="flex items-center justify-between py-1 border-b" style={{ borderColor: theme.surfaceBorder }}>
+                            <span>PIX com {cfg.descontoPixPercentual}% OFF</span>
+                            <strong className="font-mono-num text-emerald-600 dark:text-emerald-400">
+                              {formatCurrency(
+                                Number(
+                                  (getEffectiveProductPrice(selectedProduct) * (1 - cfg.descontoPixPercentual / 100)).toFixed(2)
+                                )
+                              )}
+                            </strong>
+                          </div>
+                        )}
+                        {cfg.aceitaBoleto && (
+                          <div className="flex items-center justify-between py-1">
+                            <span>Boleto Bancário (Mercado Pago)</span>
+                            <strong className="font-mono-num">
+                              {formatCurrency(getEffectiveProductPrice(selectedProduct))}
+                            </strong>
+                          </div>
+                        )}
+                        <div className="pt-2 text-[11px]" style={{ color: theme.textMuted }}>
+                          Métodos aceitos para este item: {selectedProduct.formasPagamento.join(' · ')}
+                        </div>
+                      </div>
+
+                      <div className="rounded-lg border p-4 space-y-1.5" style={{ borderColor: theme.surfaceBorder, backgroundColor: theme.pageBg }}>
+                        <div className="font-semibold text-sm mb-2">Parcelamento no Cartão de Crédito</div>
+                        <div className="grid grid-cols-2 gap-x-4 gap-y-1 font-mono-num">
+                          {Array.from({ length: cfg.maxParcelas }, (_, i) => i + 1).map((n) => (
+                            <div key={n} className="flex items-center justify-between text-[11px]">
+                              <span>{n}x de {formatCurrency(getEffectiveProductPrice(selectedProduct) / n)}</span>
+                              <span style={{ color: n <= cfg.maxParcelasSemJuros ? '#15803D' : theme.textMuted }}>
+                                {n <= cfg.maxParcelasSemJuros ? 's/ juros' : 'MP'}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {pdpActiveTab === 'avaliacoes' && (
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                    {/* Reviews List */}
+                    <div className="lg:col-span-7 space-y-3">
+                      <h3 className="font-display text-lg font-bold" style={{ color: theme.textPrimary }}>
+                        Opiniões de Clientes ({selectedProduct.avaliacoes?.length || 0})
+                      </h3>
+                      {(selectedProduct.avaliacoes || []).length === 0 ? (
+                        <div
+                          className="rounded-lg border p-6 text-xs text-center"
+                          style={{ borderColor: theme.surfaceBorder, color: theme.textMuted }}
+                        >
+                          Este produto ainda não possui avaliações. Seja o primeiro a avaliar!
+                        </div>
+                      ) : (
+                        (selectedProduct.avaliacoes || []).map((rev) => (
+                          <div
+                            key={rev.id}
+                            className="rounded-lg border p-4 space-y-1.5 text-xs"
+                            style={{ borderColor: theme.surfaceBorder, backgroundColor: theme.pageBg }}
+                          >
+                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                              <div className="flex items-center gap-2">
+                                <span className="inline-flex items-center gap-0.5 text-amber-500">
+                                  {[1, 2, 3, 4, 5].map((s) => (
+                                    <Star
+                                      key={s}
+                                      className={`w-3.5 h-3.5 ${
+                                        s <= rev.nota ? 'fill-amber-400 text-amber-400' : 'opacity-25'
+                                      }`}
+                                    />
+                                  ))}
+                                </span>
+                                <strong style={{ color: theme.textPrimary }}>{rev.autorNome}</strong>
+                                {rev.compraVerificada && (
+                                  <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
+                                    · Compra Verificada
+                                  </span>
+                                )}
+                              </div>
+                              <span className="text-[11px] font-mono-num" style={{ color: theme.textMuted }}>
+                                {formatDateBR(rev.createdAt)}
+                              </span>
+                            </div>
+                            {rev.titulo && <div className="font-semibold text-sm">{rev.titulo}</div>}
+                            <p className="leading-relaxed" style={{ color: theme.textMuted }}>
+                              {rev.comentario}
+                            </p>
+                          </div>
+                        ))
+                      )}
+                    </div>
+
+                    {/* Write a Review Form */}
+                    <div className="lg:col-span-5">
+                      <div
+                        className="rounded-lg border p-4 space-y-3"
+                        style={{ borderColor: theme.surfaceBorder, backgroundColor: theme.pageBg }}
+                      >
+                        <div className="font-display text-base font-bold">Escrever Avaliação</div>
+                        {reviewMsg && (
+                          <div className="p-2.5 rounded-lg bg-emerald-600/10 border border-emerald-600/30 text-emerald-700 dark:text-emerald-300 text-xs">
+                            {reviewMsg}
+                          </div>
+                        )}
+                        {currentUser ? (
+                          <form onSubmit={handleSubmitReview} className="space-y-3">
+                            <div>
+                              <label className="block text-xs font-medium mb-1">Sua Nota</label>
+                              <div className="flex items-center gap-1">
+                                {[1, 2, 3, 4, 5].map((n) => (
+                                  <button
+                                    key={n}
+                                    type="button"
+                                    onClick={() => setReviewNota(n)}
+                                    className="p-1 cursor-pointer"
+                                    aria-label={`Nota ${n}`}
+                                  >
+                                    <Star
+                                      className={`w-5 h-5 ${
+                                        n <= reviewNota ? 'fill-amber-400 text-amber-400' : 'opacity-30'
+                                      }`}
+                                    />
+                                  </button>
+                                ))}
+                                <span className="ml-2 text-xs font-mono-num font-semibold">{reviewNota}/5</span>
+                              </div>
+                            </div>
+                            <div>
+                              <label className="block text-xs font-medium mb-1">Título (Opcional)</label>
+                              <input
+                                value={reviewTitulo}
+                                onChange={(e) => setReviewTitulo(e.target.value)}
+                                placeholder="Ex: Excelente acabamento"
+                                className="w-full px-3 py-2 rounded-lg border text-xs"
+                                style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder, color: theme.textPrimary }}
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-medium mb-1">Seu Comentário *</label>
+                              <textarea
+                                rows={3}
+                                required
+                                minLength={3}
+                                value={reviewComentario}
+                                onChange={(e) => setReviewComentario(e.target.value)}
+                                placeholder="Conte sua experiência com este item..."
+                                className="w-full px-3 py-2 rounded-lg border text-xs"
+                                style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder, color: theme.textPrimary }}
+                              />
+                            </div>
+                            <button
+                              type="submit"
+                              disabled={reviewSubmitting}
+                              className="w-full py-2.5 rounded-lg text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
+                              style={{ backgroundColor: theme.accent }}
+                            >
+                              {reviewSubmitting ? 'Publicando...' : 'Publicar Avaliação'}
+                            </button>
+                          </form>
+                        ) : (
+                          <div className="space-y-3 text-xs" style={{ color: theme.textMuted }}>
+                            <p>
+                              Para avaliar este produto, entre com sua conta de Filiado/Usuário ou crie gratuitamente sua conta de Consumidor na Loja.
+                            </p>
+                            <div className="flex flex-wrap gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setStoreAuthTab('login');
+                                  setStoreAuthOpen(true);
+                                }}
+                                className="px-3.5 py-2 rounded-lg text-xs font-semibold text-white cursor-pointer"
+                                style={{ backgroundColor: theme.accent }}
+                              >
+                                Entrar na Conta
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setStoreAuthTab('register');
+                                  setStoreAuthOpen(true);
+                                }}
+                                className="px-3.5 py-2 rounded-lg text-xs font-semibold border cursor-pointer"
+                                style={{ borderColor: theme.surfaceBorder, color: theme.textPrimary }}
+                              >
+                                Criar Conta Consumidor
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
         </div>
       )}
@@ -1634,7 +2578,6 @@ export function EcommerceStorePage({
               </button>
             </div>
 
-            {/* Free Shipping Progress */}
             {cfg.freteGratisAcimaDe > 0 && resolvedCart.length > 0 && (
               <div className="px-5 py-3 border-b space-y-1.5 text-xs" style={{ borderColor: theme.surfaceBorder, backgroundColor: theme.pageBg }}>
                 {freeShippingRemaining > 0 ? (
@@ -1656,7 +2599,6 @@ export function EcommerceStorePage({
               </div>
             )}
 
-            {/* Cart Items List */}
             <div className="flex-1 overflow-y-auto p-5 space-y-4">
               {resolvedCart.length === 0 ? (
                 <div className="py-16 text-center space-y-3">
@@ -1726,7 +2668,6 @@ export function EcommerceStorePage({
                     );
                   })}
 
-                  {/* Quick CEP Calculator in Cart */}
                   <div className="pt-2 space-y-2.5">
                     <div className="text-xs font-semibold flex items-center gap-1.5">
                       <MapPin className="w-3.5 h-3.5" style={{ color: theme.accent }} />
@@ -1793,7 +2734,6 @@ export function EcommerceStorePage({
               )}
             </div>
 
-            {/* Cart Footer */}
             {resolvedCart.length > 0 && (
               <div className="p-5 border-t space-y-3" style={{ borderColor: theme.surfaceBorder }}>
                 <div className="space-y-1 text-xs">
@@ -1833,7 +2773,272 @@ export function EcommerceStorePage({
       )}
 
       {/* ================================================================= */}
-      {/* ORDER TRACKING MODAL                                              */}
+      {/* QUICK STORE LOGIN / CONSUMER REGISTRATION MODAL                   */}
+      {/* ================================================================= */}
+      {storeAuthOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4"
+          onClick={() => setStoreAuthOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-xl border p-6 space-y-4"
+            style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder, color: theme.textPrimary }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <div className="font-display text-2xl font-bold">Conta na Loja Casamata</div>
+              <button type="button" onClick={() => setStoreAuthOpen(false)} className="p-1 cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-lg border" style={{ borderColor: theme.surfaceBorder, backgroundColor: theme.pageBg }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setStoreAuthTab('login');
+                  setInlineAuthError(null);
+                }}
+                className="py-2 rounded-md text-xs font-semibold cursor-pointer"
+                style={{
+                  backgroundColor: storeAuthTab === 'login' ? theme.accent : 'transparent',
+                  color: storeAuthTab === 'login' ? '#FFFFFF' : theme.textMuted,
+                }}
+              >
+                Já tenho conta
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setStoreAuthTab('register');
+                  setInlineAuthError(null);
+                }}
+                className="py-2 rounded-md text-xs font-semibold cursor-pointer"
+                style={{
+                  backgroundColor: storeAuthTab === 'register' ? theme.accent : 'transparent',
+                  color: storeAuthTab === 'register' ? '#FFFFFF' : theme.textMuted,
+                }}
+              >
+                Criar Conta Consumidor
+              </button>
+            </div>
+
+            {inlineAuthError && (
+              <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-red-500 text-xs">
+                {inlineAuthError}
+              </div>
+            )}
+
+            {storeAuthTab === 'login' ? (
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-xs font-medium mb-1">CPF *</label>
+                  <input
+                    value={inlineLoginCpf}
+                    onChange={(e) => setInlineLoginCpf(formatCpf(e.target.value))}
+                    placeholder="000.000.000-00"
+                    className="w-full px-3 py-2 rounded-lg border text-sm font-mono-num"
+                    style={{ backgroundColor: theme.pageBg, borderColor: theme.surfaceBorder, color: theme.textPrimary }}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium mb-1">Senha *</label>
+                  <input
+                    type="password"
+                    value={inlineLoginPassword}
+                    onChange={(e) => setInlineLoginPassword(e.target.value)}
+                    placeholder="Sua senha"
+                    className="w-full px-3 py-2 rounded-lg border text-sm"
+                    style={{ backgroundColor: theme.pageBg, borderColor: theme.surfaceBorder, color: theme.textPrimary }}
+                  />
+                </div>
+                <button
+                  type="button"
+                  disabled={inlineAuthLoading}
+                  onClick={handleInlineLogin}
+                  className="w-full py-2.5 rounded-lg text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
+                  style={{ backgroundColor: theme.accent }}
+                >
+                  {inlineAuthLoading ? 'Entrando...' : 'Entrar na Loja'}
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleStoreModalRegister} className="space-y-3">
+                <div>
+                  <label className="block text-xs font-medium mb-1">Nome Completo *</label>
+                  <input
+                    required
+                    value={storeRegNome}
+                    onChange={(e) => setStoreRegNome(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border text-sm"
+                    style={{ backgroundColor: theme.pageBg, borderColor: theme.surfaceBorder, color: theme.textPrimary }}
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-xs font-medium mb-1">CPF *</label>
+                    <input
+                      required
+                      value={storeRegCpf}
+                      onChange={(e) => setStoreRegCpf(formatCpf(e.target.value))}
+                      placeholder="000.000.000-00"
+                      className="w-full px-3 py-2 rounded-lg border text-sm font-mono-num"
+                      style={{ backgroundColor: theme.pageBg, borderColor: theme.surfaceBorder, color: theme.textPrimary }}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium mb-1">Telefone *</label>
+                    <input
+                      required
+                      value={storeRegTelefone}
+                      onChange={(e) => setStoreRegTelefone(formatPhone(e.target.value))}
+                      placeholder="(31) 9 9999-9999"
+                      className="w-full px-3 py-2 rounded-lg border text-sm font-mono-num"
+                      style={{ backgroundColor: theme.pageBg, borderColor: theme.surfaceBorder, color: theme.textPrimary }}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium mb-1">E-mail *</label>
+                  <input
+                    type="email"
+                    required
+                    value={storeRegEmail}
+                    onChange={(e) => setStoreRegEmail(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border text-sm"
+                    style={{ backgroundColor: theme.pageBg, borderColor: theme.surfaceBorder, color: theme.textPrimary }}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium mb-1">Criar Senha (mín. 6 caracteres) *</label>
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    value={storeRegPassword}
+                    onChange={(e) => setStoreRegPassword(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border text-sm"
+                    style={{ backgroundColor: theme.pageBg, borderColor: theme.surfaceBorder, color: theme.textPrimary }}
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={inlineAuthLoading}
+                  className="w-full py-2.5 rounded-lg text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
+                  style={{ backgroundColor: theme.accent }}
+                >
+                  {inlineAuthLoading ? 'Cadastrando...' : 'Criar Conta de Consumidor'}
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* LOGGED-IN "MEUS PEDIDOS" HISTORY & STAGE TRACKING MODAL           */}
+      {/* ================================================================= */}
+      {myOrdersOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/65 flex items-start justify-center p-4 overflow-y-auto"
+          onClick={() => setMyOrdersOpen(false)}
+        >
+          <div
+            className="w-full max-w-3xl rounded-xl border p-6 space-y-4 my-8"
+            style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder, color: theme.textPrimary }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <div className="flex items-center gap-2 font-display text-2xl font-bold">
+                  <Package className="w-5 h-5" style={{ color: theme.accent }} />
+                  Meus Pedidos & Etapas da Compra
+                </div>
+                {currentUser && (
+                  <p className="text-xs" style={{ color: theme.textMuted }}>
+                    Histórico vinculado à conta de {currentUser.nome} ({currentUser.cpf})
+                  </p>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMyOrdersOpen(false);
+                    onOpenPortal();
+                  }}
+                  className="px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer"
+                  style={{ borderColor: theme.accent, color: theme.accent }}
+                >
+                  Abrir Painel Completo
+                </button>
+                <button type="button" onClick={() => setMyOrdersOpen(false)} className="p-1 cursor-pointer">
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            {myOrdersLoading && <div className="py-8 text-center text-xs">Carregando seus pedidos...</div>}
+            {myOrdersError && <div className="text-xs text-red-500">{myOrdersError}</div>}
+
+            {!myOrdersLoading && myOrders.length === 0 && (
+              <div className="rounded-lg border p-8 text-center text-xs" style={{ borderColor: theme.surfaceBorder, color: theme.textMuted }}>
+                Você ainda não possui pedidos registrados na Loja Virtual.
+              </div>
+            )}
+
+            <div className="space-y-4">
+              {myOrders.map((ord) => {
+                const st = ORDER_STATUS_META[ord.status];
+                return (
+                  <div
+                    key={ord.id}
+                    className="rounded-xl border p-4 space-y-3 text-xs"
+                    style={{ borderColor: theme.surfaceBorder, backgroundColor: theme.pageBg }}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <strong className="font-mono-num text-sm">{ord.numero}</strong>
+                        <span className="ml-2" style={{ color: theme.textMuted }}>
+                          {formatDateBR(ord.createdAt)}
+                        </span>
+                      </div>
+                      <span className="px-2.5 py-1 rounded font-semibold" style={{ backgroundColor: st.bg, color: st.color }}>
+                        {st.label}
+                      </span>
+                    </div>
+
+                    <OrderProgressTimeline status={ord.status} theme={theme} />
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1" style={{ color: theme.textMuted }}>
+                      <span>Entrega: <strong style={{ color: theme.textPrimary }}>{ord.freteNome}</strong> ({ord.fretePrazo})</span>
+                      {ord.codigoRastreio && (
+                        <span>Rastreio: <strong className="font-mono-num" style={{ color: theme.accent }}>{ord.codigoRastreio}</strong></span>
+                      )}
+                    </div>
+
+                    <div className="border-t pt-2 space-y-1" style={{ borderColor: theme.surfaceBorder }}>
+                      {ord.items.map((it) => (
+                        <div key={it.productId} className="flex justify-between">
+                          <span>{it.quantidade}x {it.nome}</span>
+                          <span className="font-mono-num">{formatCurrency(it.subtotal)}</span>
+                        </div>
+                      ))}
+                      <div className="flex justify-between font-bold pt-1.5 border-t" style={{ borderColor: theme.surfaceBorder }}>
+                        <span>Total</span>
+                        <span className="font-mono-num" style={{ color: theme.accent }}>{formatCurrency(ord.total)}</span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* ORDER TRACKING MODAL (WITH 5-STAGE PROGRESS TIMELINE)             */}
       {/* ================================================================= */}
       {trackOpen && (
         <div
@@ -1906,6 +3111,9 @@ export function EcommerceStorePage({
                     {ORDER_STATUS_META[trackOrder.status].label}
                   </span>
                 </div>
+
+                <OrderProgressTimeline status={trackOrder.status} theme={theme} />
+
                 <div>
                   Frete: <strong>{trackOrder.freteNome}</strong> ({trackOrder.fretePrazo})
                 </div>

@@ -87,6 +87,7 @@ CREATE TABLE IF NOT EXISTS `perfis` (
   `codigo` ENUM(
     'administrador',
     'filiado',
+    'consumidor',
     'venda',
     'marketing',
     'recepcao',
@@ -102,6 +103,7 @@ CREATE TABLE IF NOT EXISTS `usuario_perfis` (
   `perfil_codigo` ENUM(
     'administrador',
     'filiado',
+    'consumidor',
     'venda',
     'marketing',
     'recepcao',
@@ -204,10 +206,14 @@ CREATE TABLE IF NOT EXISTS `loja_produtos` (
     'Serviços de Armaria',
     'Peças de Armaria'
   ) NOT NULL,
+  `subcategoria` VARCHAR(100) DEFAULT NULL,
   `descricao` TEXT DEFAULT NULL,
   `preco` DECIMAL(10,2) NOT NULL,
   `preco_promocional` DECIMAL(10,2) DEFAULT NULL,
   `foto_url` LONGTEXT DEFAULT NULL,
+  `galeria_midia_json` JSON DEFAULT NULL,
+  `caracteristicas_json` JSON DEFAULT NULL,
+  `garantia` TEXT DEFAULT NULL,
   `formas_pagamento_json` JSON NOT NULL,
   `estoque` INT UNSIGNED NOT NULL DEFAULT 0,
   `destaque` TINYINT(1) NOT NULL DEFAULT 0,
@@ -223,8 +229,24 @@ CREATE TABLE IF NOT EXISTS `loja_produtos` (
   `criado_em` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `atualizado_em` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  KEY `idx_loja_categoria` (`categoria`),
+  KEY `idx_loja_categoria` (`categoria`, `subcategoria`),
   KEY `idx_loja_visibilidade` (`visivel_na_loja`, `categoria`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `loja_produto_avaliacoes` (
+  `id` CHAR(36) NOT NULL,
+  `produto_id` CHAR(36) NOT NULL,
+  `usuario_id` CHAR(36) DEFAULT NULL,
+  `autor_nome` VARCHAR(140) NOT NULL,
+  `nota` TINYINT UNSIGNED NOT NULL DEFAULT 5,
+  `titulo` VARCHAR(140) DEFAULT NULL,
+  `comentario` TEXT NOT NULL,
+  `compra_verificada` TINYINT(1) NOT NULL DEFAULT 0,
+  `criado_em` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_avaliacoes_produto` (`produto_id`, `criado_em`),
+  CONSTRAINT `fk_avaliacao_produto` FOREIGN KEY (`produto_id`) REFERENCES `loja_produtos` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_avaliacao_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -----------------------------------------------------------------------------
