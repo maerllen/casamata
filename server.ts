@@ -364,9 +364,19 @@ app.post('/api/auth/claim-admin', (req, res) => {
   }
 
   const nome = cleanStr(req.body?.nome, 120) || 'Diretoria Casamata';
+  const rawCpf = cleanStr(req.body?.cpf, 24) || '000.000.000-01';
+  const cpfDigits = rawCpf.replace(/\D/g, '');
+  const formattedCpf =
+    cpfDigits.length === 11
+      ? `${cpfDigits.slice(0, 3)}.${cpfDigits.slice(3, 6)}.${cpfDigits.slice(6, 9)}-${cpfDigits.slice(9)}`
+      : '';
   const email = cleanStr(req.body?.email, 120).toLowerCase();
   const password = typeof req.body?.password === 'string' ? req.body.password : '';
 
+  if (!formattedCpf) {
+    res.status(400).json({ error: 'Informe um CPF válido com 11 dígitos para o administrador.' });
+    return;
+  }
   if (!email || !email.includes('@')) {
     res.status(400).json({ error: 'Informe um e-mail válido para o administrador.' });
     return;
@@ -380,6 +390,7 @@ app.post('/api/auth/claim-admin', (req, res) => {
   let targetAdmin = adminUser;
   if (targetAdmin) {
     targetAdmin.nome = nome;
+    targetAdmin.cpf = formattedCpf;
     targetAdmin.email = email;
     targetAdmin.passwordHash = hash;
     targetAdmin.ativo = true;
@@ -388,7 +399,7 @@ app.post('/api/auth/claim-admin', (req, res) => {
       id: `usr-${crypto.randomUUID().slice(0, 8)}`,
       nome,
       email,
-      cpf: '000.000.000-01',
+      cpf: formattedCpf,
       telefone: '(31) 99702-1160',
       numeroFiliacao: 'CM-0001',
       roles: ['administrador'],
@@ -408,25 +419,21 @@ app.post('/api/auth/claim-admin', (req, res) => {
 
 app.post('/api/auth/login', (req, res) => {
   const db = loadDb();
-  const identifier = cleanStr(req.body?.identifier, 120).toLowerCase();
+  const rawCpf = cleanStr(req.body?.cpf ?? req.body?.identifier, 32);
   const password = typeof req.body?.password === 'string' ? req.body.password : '';
+  const normalizedDigits = rawCpf.replace(/\D/g, '');
 
-  if (!identifier || !password) {
-    res.status(400).json({ error: 'Informe e-mail/CPF/filiação e senha.' });
+  if (normalizedDigits.length !== 11 || !password) {
+    res.status(400).json({ error: 'Informe um CPF válido (11 dígitos) e sua senha.' });
     return;
   }
 
-  const normalizedDigits = identifier.replace(/\D/g, '');
   const user = db.users.find(
-    (u) =>
-      u.ativo &&
-      (u.email.toLowerCase() === identifier ||
-        (u.numeroFiliacao && u.numeroFiliacao.toLowerCase() === identifier) ||
-        (normalizedDigits.length >= 11 && u.cpf.replace(/\D/g, '') === normalizedDigits))
+    (u) => u.ativo && u.cpf.replace(/\D/g, '') === normalizedDigits
   );
 
   if (!user) {
-    res.status(401).json({ error: 'Credenciais inválidas.' });
+    res.status(401).json({ error: 'CPF ou senha inválidos.' });
     return;
   }
 
@@ -439,12 +446,12 @@ app.post('/api/auth/login', (req, res) => {
       res.json({ token, user: toPublicUser(user) });
       return;
     }
-    res.status(401).json({ error: 'Credenciais inválidas.' });
+    res.status(401).json({ error: 'CPF ou senha inválidos.' });
     return;
   }
 
   if (!verifyPassword(password, user.passwordHash)) {
-    res.status(401).json({ error: 'Credenciais inválidas ou senha ainda não definida pela recepção/admin.' });
+    res.status(401).json({ error: 'CPF ou senha inválidos (ou senha ainda não definida pela recepção/admin).' });
     return;
   }
 
@@ -553,8 +560,9 @@ app.post('/api/users', requireAuth, requireRoles('recepcao', 'marketing'), (req:
   const crValidade = cleanStr(req.body?.crValidade, 20);
   const password = typeof req.body?.password === 'string' ? req.body.password : '';
 
-  if (!nome || !email || !email.includes('@') || !cpf) {
-    res.status(400).json({ error: 'Nome, e-mail válido e CPF são obrigatórios.' });
+  const cpfDigits = cpf.replace(/\D/g, '');
+  if (!nome || !email || !email.includes('@') || cpfDigits.length !== 11) {
+    res.status(400).json({ error: 'Nome, e-mail válido e CPF (11 dígitos) são obrigatórios.' });
     return;
   }
   if (password.length < 6) {
@@ -563,6 +571,10 @@ app.post('/api/users', requireAuth, requireRoles('recepcao', 'marketing'), (req:
   }
   if (db.users.some((u) => u.email.toLowerCase() === email)) {
     res.status(409).json({ error: 'Já existe um usuário cadastrado com este e-mail.' });
+    return;
+  }
+  if (db.users.some((u) => u.cpf.replace(/\D/g, '') === cpfDigits)) {
+    res.status(409).json({ error: 'Já existe um usuário cadastrado com este CPF.' });
     return;
   }
 

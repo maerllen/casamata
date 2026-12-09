@@ -95,9 +95,9 @@ function createSeedDatabase(): CasamataDatabase {
     users: [
       {
         id: 'usr-admin-1',
-        nome: 'Diretoria Casamata',
-        email: 'admin@casamataclubedetiro.com.br',
-        cpf: '000.000.000-01',
+        nome: 'Maerllen Cezar de Carvalho Lima',
+        email: 'maerllen@gmail.com',
+        cpf: '733.636.421-72',
         telefone: '(31) 99702-1160',
         numeroFiliacao: 'CM-0001',
         crNumero: 'CR-310001-MG',

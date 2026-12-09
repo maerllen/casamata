@@ -12,6 +12,14 @@ interface AuthModalProps {
   onAuthenticated: (user: UserPublic) => void;
 }
 
+function formatCpfInput(value: string): string {
+  const digits = value.replace(/\D/g, '').slice(0, 11);
+  if (digits.length <= 3) return digits;
+  if (digits.length <= 6) return `${digits.slice(0, 3)}.${digits.slice(3)}`;
+  if (digits.length <= 9) return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6)}`;
+  return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6, 9)}-${digits.slice(9)}`;
+}
+
 export function AuthModal({
   open,
   needsAdminClaim,
@@ -20,9 +28,10 @@ export function AuthModal({
   onAuthenticated,
 }: AuthModalProps) {
   const [mode, setMode] = useState<'claim' | 'login'>(needsAdminClaim ? 'claim' : 'login');
-  const [nome, setNome] = useState('Diretoria Casamata');
-  const [email, setEmail] = useState('admin@casamataclubedetiro.com.br');
-  const [identifier, setIdentifier] = useState('');
+  const [nome, setNome] = useState('Maerllen Cezar de Carvalho Lima');
+  const [adminCpf, setAdminCpf] = useState('733.636.421-72');
+  const [email, setEmail] = useState('maerllen@gmail.com');
+  const [cpf, setCpf] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -37,6 +46,10 @@ export function AuthModal({
   const handleClaim = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    if (adminCpf.replace(/\D/g, '').length !== 11) {
+      setError('Informe um CPF válido com 11 dígitos para o administrador.');
+      return;
+    }
     if (password.length < 6) {
       setError('A senha deve ter pelo menos 6 caracteres.');
       return;
@@ -49,7 +62,7 @@ export function AuthModal({
     try {
       const res = await apiRequest<{ token: string; user: UserPublic }>('/api/auth/claim-admin', {
         method: 'POST',
-        body: { nome, email, password },
+        body: { nome, cpf: adminCpf, email, password },
       });
       setAuthToken(res.token);
       onAuthenticated(res.user);
@@ -63,16 +76,20 @@ export function AuthModal({
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    if (cpf.replace(/\D/g, '').length !== 11) {
+      setError('Informe um CPF válido com 11 dígitos.');
+      return;
+    }
     setLoading(true);
     try {
       const res = await apiRequest<{ token: string; user: UserPublic }>('/api/auth/login', {
         method: 'POST',
-        body: { identifier, password },
+        body: { cpf, password },
       });
       setAuthToken(res.token);
       onAuthenticated(res.user);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Credenciais inválidas.');
+      setError(err instanceof Error ? err.message : 'CPF ou senha inválidos.');
     } finally {
       setLoading(false);
     }
@@ -110,8 +127,8 @@ export function AuthModal({
             </h2>
             <p className="text-xs" style={{ color: theme.textMuted }}>
               {mode === 'claim'
-                ? 'Defina a senha inicial da conta Administradora para gerenciar todos os módulos.'
-                : 'Filiados, Instrutores, Recepção, Marketing, Vendas, Armeiro e Administração.'}
+                ? 'Defina o CPF e a senha inicial da conta Administradora para gerenciar todos os módulos.'
+                : 'Entre com seu CPF e senha cadastrados no clube.'}
             </p>
           </div>
         </div>
@@ -169,7 +186,21 @@ export function AuthModal({
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold mb-1">E-mail de Acesso</label>
+              <label className="block text-xs font-semibold mb-1">CPF de Acesso</label>
+              <input
+                type="text"
+                inputMode="numeric"
+                required
+                maxLength={14}
+                value={adminCpf}
+                onChange={(e) => setAdminCpf(formatCpfInput(e.target.value))}
+                placeholder="000.000.000-00"
+                className="w-full px-3 py-2 text-sm font-mono rounded-lg border bg-transparent"
+                style={{ borderColor: theme.surfaceBorder }}
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">E-mail de Contato</label>
               <input
                 type="email"
                 required
@@ -214,20 +245,23 @@ export function AuthModal({
               {loading ? 'Configurando...' : 'Ativar Conta Administradora e Entrar'}
             </button>
             <p className="text-[11px] leading-relaxed" style={{ color: theme.textMuted }}>
-              Após entrar como Administrador, você terá acesso a todos os 7 perfis, poderá cadastrar senhas para filiados/equipe e alternar a visualização entre os níveis de acesso.
+              Após entrar como Administrador, você terá acesso a todos os 7 perfis e poderá gerenciar CPFs e senhas de filiados e equipe.
             </p>
           </form>
         ) : (
           <form onSubmit={handleLogin} className="space-y-3.5">
             <div>
-              <label className="block text-xs font-semibold mb-1">E-mail, CPF ou Nº de Filiação</label>
+              <label className="block text-xs font-semibold mb-1">CPF</label>
               <input
                 type="text"
+                inputMode="numeric"
                 required
-                value={identifier}
-                onChange={(e) => setIdentifier(e.target.value)}
-                placeholder="ex: admin@casamataclubedetiro.com.br ou CM-1042"
-                className="w-full px-3 py-2 text-sm rounded-lg border bg-transparent"
+                maxLength={14}
+                value={cpf}
+                onChange={(e) => setCpf(formatCpfInput(e.target.value))}
+                placeholder="000.000.000-00"
+                autoComplete="username"
+                className="w-full px-3 py-2 text-sm font-mono rounded-lg border bg-transparent"
                 style={{ borderColor: theme.surfaceBorder }}
               />
             </div>
@@ -239,6 +273,7 @@ export function AuthModal({
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Digite sua senha"
+                autoComplete="current-password"
                 className="w-full px-3 py-2 text-sm rounded-lg border bg-transparent"
                 style={{ borderColor: theme.surfaceBorder }}
               />

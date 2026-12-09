@@ -119,9 +119,9 @@ function createInitialStaticDb(): LocalDatabase {
     users: [
       {
         id: 'usr-admin-1',
-        nome: 'Diretoria Casamata',
-        email: 'admin@casamataclubedetiro.com.br',
-        cpf: '000.000.000-01',
+        nome: 'Maerllen Cezar de Carvalho Lima',
+        email: 'maerllen@gmail.com',
+        cpf: '733.636.421-72',
         telefone: '(31) 99702-1160',
         numeroFiliacao: 'CM-0001',
         crNumero: 'CR-310001-MG',
@@ -1019,6 +1019,10 @@ export async function handleStaticFallbackRequest<T>(
 
   // AUTH ROUTES (STATIC PREVIEW MODE)
   if (method === 'POST' && path === '/api/auth/claim-admin') {
+    const rawCpf = String(body.cpf || '000.000.000-01').trim();
+    const cpfDigits = rawCpf.replace(/\D/g, '');
+    if (cpfDigits.length !== 11) throw new Error('Informe um CPF válido com 11 dígitos.');
+    const formattedCpf = `${cpfDigits.slice(0, 3)}.${cpfDigits.slice(3, 6)}.${cpfDigits.slice(6, 9)}-${cpfDigits.slice(9)}`;
     const email = String(body.email || '').trim().toLowerCase();
     const password = String(body.password || '');
     if (!email || !email.includes('@')) throw new Error('Informe um e-mail válido.');
@@ -1027,6 +1031,7 @@ export async function handleStaticFallbackRequest<T>(
     let admin = db.users.find((u) => u.roles.includes('administrador'));
     if (admin) {
       admin.nome = String(body.nome || '').trim() || admin.nome;
+      admin.cpf = formattedCpf;
       admin.email = email;
       admin.passwordHash = hash;
       admin.ativo = true;
@@ -1035,7 +1040,7 @@ export async function handleStaticFallbackRequest<T>(
         id: makeId('usr'),
         nome: String(body.nome || '').trim() || 'Diretoria Casamata',
         email,
-        cpf: '000.000.000-01',
+        cpf: formattedCpf,
         telefone: '(31) 99702-1160',
         numeroFiliacao: 'CM-0001',
         roles: ['administrador'],
@@ -1052,18 +1057,17 @@ export async function handleStaticFallbackRequest<T>(
   }
 
   if (method === 'POST' && path === '/api/auth/login') {
-    const identifier = String(body.identifier || '').trim().toLowerCase();
+    const rawCpf = String(body.cpf ?? body.identifier ?? '').trim();
     const password = String(body.password || '');
-    const normalizedDigits = identifier.replace(/\D/g, '');
+    const normalizedDigits = rawCpf.replace(/\D/g, '');
+    if (normalizedDigits.length !== 11 || !password) {
+      throw new Error('Informe um CPF válido (11 dígitos) e sua senha.');
+    }
     const user = db.users.find(
-      (u) =>
-        u.ativo &&
-        (u.email.toLowerCase() === identifier ||
-          (u.numeroFiliacao && u.numeroFiliacao.toLowerCase() === identifier) ||
-          (normalizedDigits.length >= 11 && u.cpf.replace(/\D/g, '') === normalizedDigits))
+      (u) => u.ativo && u.cpf.replace(/\D/g, '') === normalizedDigits
     );
     if (!user || !(await verifyLocalPassword(password, user.passwordHash))) {
-      throw new Error('Credenciais inválidas.');
+      throw new Error('CPF ou senha inválidos.');
     }
     staticSessionUserId = user.id;
     return { token: `static-${makeId('tok')}`, user: toPublicUser(user) } as T;
