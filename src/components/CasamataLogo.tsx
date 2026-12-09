@@ -3,33 +3,31 @@ interface CasamataLogoProps {
   className?: string;
 }
 
-const OFFICIAL_LOGO_SRC =
-  '/assets/aistudio/WhatsApp_Image_2026-12-09_at_11.34.57_d653a618.jpeg';
+const OFFICIAL_LOGO_CUTOUT =
+  '/assets/aistudio/casamata_logo_cutout_edited_316eff25.png';
 
 export function CasamataLogo({ compact = false, className = '' }: CasamataLogoProps) {
   if (!compact) {
     return (
-      <div className={`inline-flex items-center gap-3.5 select-none ${className}`}>
-        <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-xl overflow-hidden border border-white/15 bg-[#1C1F2A] shadow-md shrink-0">
-          <img
-            src={OFFICIAL_LOGO_SRC}
-            alt="Logo Oficial Casamata Clube de Tiro e Caça"
-            referrerPolicy="no-referrer"
-            className="w-full h-full object-cover"
-          />
-        </div>
+      <div className={`inline-flex items-center select-none ${className}`}>
+        <img
+          src={OFFICIAL_LOGO_CUTOUT}
+          alt="Logo Oficial Casamata Clube de Tiro e Caça"
+          referrerPolicy="no-referrer"
+          className="w-36 h-36 sm:w-40 sm:h-40 object-contain drop-shadow-xs -my-4"
+        />
       </div>
     );
   }
 
   return (
-    <div className={`inline-flex items-center gap-2.5 select-none ${className}`}>
-      <div className="w-11 h-11 rounded-lg overflow-hidden border border-white/25 bg-[#1C1F2A] shadow-sm shrink-0">
+    <div className={`inline-flex items-center gap-2 select-none ${className}`}>
+      <div className="h-12 w-12 overflow-hidden flex items-center justify-center shrink-0">
         <img
-          src={OFFICIAL_LOGO_SRC}
+          src={OFFICIAL_LOGO_CUTOUT}
           alt="Logo Casamata Clube de Tiro e Caça"
           referrerPolicy="no-referrer"
-          className="w-full h-full object-cover"
+          className="w-full h-full object-contain scale-[1.45] drop-shadow-xs"
         />
       </div>
       <span className="font-display font-extrabold tracking-wider text-xl sm:text-2xl uppercase leading-none whitespace-nowrap">
