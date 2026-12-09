@@ -1,0 +1,1596 @@
+import type {
+  CalendarCategory,
+  CalendarEvent,
+  Comanda,
+  ComandaClientType,
+  CompetitionResult,
+  ConsumptionItem,
+  ContactMessage,
+  Course,
+  CourseEnrollment,
+  GunsmithOrder,
+  GunsmithOrderStatus,
+  GunsmithSchedule,
+  Habitualidade,
+  Instructor,
+  MediaItem,
+  MemberDocument,
+  NewsletterSubscriber,
+  SiteSettings,
+  SiteThemeId,
+  StoreCategory,
+  StoreProduct,
+  SupportTicket,
+  UserPublic,
+  UserRole,
+} from './types';
+
+interface LocalStoredUser extends UserPublic {
+  passwordHash: string;
+}
+
+interface LocalDatabase {
+  adminClaimed: boolean;
+  settings: SiteSettings;
+  users: LocalStoredUser[];
+  instructors: Instructor[];
+  courses: Course[];
+  courseEnrollments: CourseEnrollment[];
+  calendarEvents: CalendarEvent[];
+  storeProducts: StoreProduct[];
+  mediaItems: MediaItem[];
+  gunsmithSchedules: GunsmithSchedule[];
+  gunsmithOrders: GunsmithOrder[];
+  consumptionItems: ConsumptionItem[];
+  comandas: Comanda[];
+  competitionResults: CompetitionResult[];
+  habitualidades: Habitualidade[];
+  supportTickets: SupportTicket[];
+  documents: MemberDocument[];
+  contactMessages: ContactMessage[];
+  newsletterSubscribers: NewsletterSubscriber[];
+}
+
+const STORAGE_KEY = 'casamata_static_db_v1';
+let staticModeEnabled = false;
+let staticSessionUserId: string | null = null;
+let memoryFallbackDb: LocalDatabase | null = null;
+
+export function isStaticFallbackActive(): boolean {
+  return staticModeEnabled;
+}
+
+export function activateStaticFallback(): void {
+  staticModeEnabled = true;
+}
+
+export function clearStaticSession(): void {
+  staticSessionUserId = null;
+}
+
+function makeId(prefix: string): string {
+  const rand =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID().slice(0, 8)
+      : Math.random().toString(36).slice(2, 10);
+  return `${prefix}-${rand}`;
+}
+
+async function hashLocalPassword(password: string, existingSalt?: string): Promise<string> {
+  const salt = existingSalt || makeId('slt');
+  if (typeof crypto !== 'undefined' && crypto.subtle) {
+    const data = new TextEncoder().encode(`${salt}:${password}`);
+    const digest = await crypto.subtle.digest('SHA-256', data);
+    const hex = Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+    return `${salt}:${hex}`;
+  }
+  return `${salt}:${btoa(unescape(encodeURIComponent(password)))}`;
+}
+
+async function verifyLocalPassword(password: string, storedHash: string): Promise<boolean> {
+  if (!storedHash || !storedHash.includes(':')) return false;
+  const [salt] = storedHash.split(':');
+  if (!salt) return false;
+  const computed = await hashLocalPassword(password, salt);
+  return computed === storedHash;
+}
+
+function toPublicUser(user: LocalStoredUser): UserPublic {
+  const { passwordHash: _ignored, ...pub } = user;
+  return pub;
+}
+
+function createInitialStaticDb(): LocalDatabase {
+  const now = new Date().toISOString();
+  return {
+    adminClaimed: false,
+    settings: {
+      activeTheme: 'padrao',
+      announcementText: 'Horário de funcionamento: Terça a Domingo das 09h às 21h — Agende sua pista ou curso!',
+      clubPhone: '(31) 99702-1160',
+      clubWhatsapp: '5531997021160',
+      clubEmail: 'contato@casamataclubedetiro.com.br',
+      clubAddress: 'Av. Edmeia Mattos Lazzarotti, 1101, Angola, CEP 32604-225 - Betim | Minas Gerais',
+      wolfInteractiveEnabled: true,
+      updatedAt: now,
+    },
+    users: [
+      {
+        id: 'usr-admin-1',
+        nome: 'Diretoria Casamata',
+        email: 'admin@casamataclubedetiro.com.br',
+        cpf: '000.000.000-01',
+        telefone: '(31) 99702-1160',
+        numeroFiliacao: 'CM-0001',
+        crNumero: 'CR-310001-MG',
+        crValidade: '2029-12-31',
+        roles: ['administrador'],
+        ativo: true,
+        passwordHash: '',
+        createdAt: now,
+      },
+      {
+        id: 'usr-filiado-1',
+        nome: 'Carlos Eduardo Mendonça',
+        email: 'carlos.mendonca@exemplo.com.br',
+        cpf: '123.456.789-01',
+        telefone: '(31) 98841-2201',
+        numeroFiliacao: 'CM-1042',
+        crNumero: 'CR-482910-4RM',
+        crValidade: '2028-08-15',
+        roles: ['filiado'],
+        ativo: true,
+        passwordHash: '',
+        createdAt: now,
+      },
+      {
+        id: 'usr-filiado-2',
+        nome: 'Fernanda Alves Teixeira',
+        email: 'fernanda.teixeira@exemplo.com.br',
+        cpf: '234.567.890-12',
+        telefone: '(31) 99120-3344',
+        numeroFiliacao: 'CM-1088',
+        crNumero: 'CR-519044-4RM',
+        crValidade: '2029-03-20',
+        roles: ['filiado'],
+        ativo: true,
+        passwordHash: '',
+        createdAt: now,
+      },
+      {
+        id: 'usr-instrutor-1',
+        nome: 'Marcos Vinícius Rocha',
+        email: 'marcos.instrutor@casamataclubedetiro.com.br',
+        cpf: '345.678.901-23',
+        telefone: '(31) 99450-1122',
+        numeroFiliacao: 'CM-0105',
+        roles: ['instrutor', 'filiado'],
+        ativo: true,
+        passwordHash: '',
+        createdAt: now,
+      },
+      {
+        id: 'usr-recepcao-1',
+        nome: 'Juliana Costa Ribeiro',
+        email: 'recepcao@casamataclubedetiro.com.br',
+        cpf: '456.789.012-34',
+        telefone: '(31) 99702-1161',
+        roles: ['recepcao', 'venda'],
+        ativo: true,
+        passwordHash: '',
+        createdAt: now,
+      },
+      {
+        id: 'usr-armeiro-1',
+        nome: 'Roberto Nogueira (Armaria)',
+        email: 'armaria@casamataclubedetiro.com.br',
+        cpf: '567.890.123-45',
+        telefone: '(31) 99702-1162',
+        roles: ['armeiro'],
+        ativo: true,
+        passwordHash: '',
+        createdAt: now,
+      },
+      {
+        id: 'usr-mkt-1',
+        nome: 'Camila Duarte (Marketing)',
+        email: 'marketing@casamataclubedetiro.com.br',
+        cpf: '678.901.234-56',
+        telefone: '(31) 99702-1163',
+        roles: ['marketing'],
+        ativo: true,
+        passwordHash: '',
+        createdAt: now,
+      },
+    ],
+    instructors: [
+      {
+        id: 'inst-1',
+        nome: 'Marcos Vinícius Rocha',
+        especialidade: 'Instrutor Chefe — Pistola & Tiro Defensivo',
+        registro: 'IAT Credenciado PF · CR 4ª RM',
+        descricao:
+          'Mais de 14 anos de experiência em formação de atiradores esportivos, segurança operacional e preparação para provas de IPSC e IDSC.',
+        curriculo: [
+          'Instrutor de Armamento e Tiro (IAT) credenciado pela Polícia Federal',
+          'Campeão Mineiro de IPSC Produção (2023 e 2024)',
+          'Especialista em Baixa Luminosidade e Saque Velado',
+          'Mais de 1.800 alunos formados em cursos básicos e avançados',
+        ],
+        fotoUrl: '/src/assets/images/curso_instrutor_tiro_1796825528326.jpg',
+      },
+      {
+        id: 'inst-2',
+        nome: 'Helena Vasconcelos',
+        especialidade: 'Tiro de Precisão & Formação Feminina',
+        registro: 'IAT Credenciado · Árbitra CBTP',
+        descricao:
+          'Especializada em fundamentos de visada, controle de gatilho e capacitação para iniciantes e turmas femininas com metodologia progressiva.',
+        curriculo: [
+          'Árbitra Nacional NROI / CBTP',
+          'Instrutora de Fundamentos de Precisão em Pistola e Carabina .22LR',
+          'Coordenadora do Programa Alcateia Feminina no Casamata',
+          'Formação em Atendimento Pré-Hospitalar Tático (APH)',
+        ],
+        fotoUrl: '/src/assets/images/hero_estande_tiro_1796825525225.jpg',
+      },
+      {
+        id: 'inst-3',
+        nome: 'Sgt. Ricardo Alvarenga (R/1)',
+        especialidade: 'Armas Longas, Espingarda Cal. 12 & Combate',
+        registro: 'Instrutor Tático · 22 anos de serviço',
+        descricao:
+          'Atuação voltada para manuseio seguro de carabinas, espingardas táticas calibre 12, transições de arma e gestão de panes sob pressão.',
+        curriculo: [
+          'Curso de Operações Táticas e Manuseio de Armas Longas',
+          'Instrutor de Espingarda Calibre 12 e Carabina Tática',
+          'Especialista em Manutenção de 1º Escalão e Segurança de Estande',
+        ],
+        fotoUrl: '/src/assets/images/infra_clube_lounges_1796825524459.jpg',
+      },
+    ],
+    courses: [
+      {
+        id: 'crs-1',
+        titulo: 'Curso Básico de Pistola — Fundamentos e Segurança',
+        categoria: 'Iniciantes',
+        data: '2026-12-19',
+        horario: '08:30 às 13:00',
+        cargaHoraria: '5 horas (Teórica + Prática)',
+        instrutorNome: 'Marcos Vinícius Rocha',
+        valorSocio: 320,
+        valorNaoSocio: 450,
+        vagasTotais: 12,
+        vagasOcupadas: 7,
+        descricao:
+          'Ideal para quem busca o primeiro contato seguro com pistolas semiautomáticas. Inclui 50 disparos, alvo oficial, proteção auditiva e certificado Casamata.',
+        imagemUrl: '/src/assets/images/curso_instrutor_tiro_1796825528326.jpg',
+        status: 'aberto',
+      },
+      {
+        id: 'crs-2',
+        titulo: 'Clínica de IPSC & Transição de Alvos',
+        categoria: 'Esportivo',
+        data: '2026-12-26',
+        horario: '09:00 às 15:00',
+        cargaHoraria: '6 horas',
+        instrutorNome: 'Helena Vasconcelos',
+        valorSocio: 480,
+        valorNaoSocio: 620,
+        vagasTotais: 10,
+        vagasOcupadas: 6,
+        descricao:
+          'Otimize deslocamento, leitura de pistas, recarga emergencial e cadência de tiros em pistas padronizadas CBTP.',
+        imagemUrl: '/src/assets/images/hero_estande_tiro_1796825525225.jpg',
+        status: 'aberto',
+      },
+      {
+        id: 'crs-3',
+        titulo: 'Operação de Carabina & Espingarda Calibre 12',
+        categoria: 'Armas Longas',
+        data: '2027-01-09',
+        horario: '08:00 às 14:00',
+        cargaHoraria: '6 horas',
+        instrutorNome: 'Sgt. Ricardo Alvarenga (R/1)',
+        valorSocio: 540,
+        valorNaoSocio: 690,
+        vagasTotais: 8,
+        vagasOcupadas: 3,
+        descricao:
+          'Posturas de tiro com arma longa, recarga tática, zeragem de mira óptica e solução de panes em pista fechada.',
+        imagemUrl: '/src/assets/images/armaria_bancada_servico_1796825526444.jpg',
+        status: 'em-breve',
+      },
+    ],
+    courseEnrollments: [
+      {
+        id: 'enr-1',
+        courseId: 'crs-1',
+        courseTitle: 'Curso Básico de Pistola — Fundamentos e Segurança',
+        nome: 'Lucas Henrique Soares',
+        cpf: '312.654.987-00',
+        email: 'lucas.soares@exemplo.com.br',
+        telefone: '(31) 99812-4455',
+        ehSocio: false,
+        createdAt: now,
+      },
+    ],
+    calendarEvents: [
+      {
+        id: 'evt-1',
+        titulo: 'Funcionamento Normal do Estande',
+        categoria: 'funcionamento',
+        data: '2026-12-10',
+        horarioInicio: '09:00',
+        horarioFim: '21:00',
+        local: 'Estandes Indoor 1 a 10',
+        descricao: 'Pistas abertas para filiados, convidados acompanhados e visitantes agendados.',
+        createdBy: 'Recepção Casamata',
+      },
+      {
+        id: 'evt-2',
+        titulo: '5ª Etapa Campeonato Mineiro de Precisão',
+        categoria: 'etapa',
+        data: '2026-12-12',
+        horarioInicio: '08:00',
+        horarioFim: '17:00',
+        local: 'Estande Principal Casamata — Betim',
+        descricao: 'Etapa oficial válida para ranking anual e comprovação de habitualidade de nível II.',
+        createdBy: 'Marketing Casamata',
+      },
+      {
+        id: 'evt-3',
+        titulo: 'Prova Interna Alcateia — Pistola 9mm e .380',
+        categoria: 'prova',
+        data: '2026-12-15',
+        horarioInicio: '14:00',
+        horarioFim: '20:00',
+        local: 'Pistas 1 a 6',
+        descricao: 'Prova de precisão 10 metros (20 disparos). Premiação para 1º, 2º e 3º lugares.',
+        createdBy: 'Marketing Casamata',
+      },
+      {
+        id: 'evt-4',
+        titulo: 'Curso Básico de Pistola — Turma Dezembro',
+        categoria: 'curso',
+        data: '2026-12-19',
+        horarioInicio: '08:30',
+        horarioFim: '13:00',
+        local: 'Sala de Aula + Estande 2',
+        descricao: 'Formação completa de fundamentos e segurança com instrutor credenciado.',
+        createdBy: 'Marketing Casamata',
+      },
+      {
+        id: 'evt-5',
+        titulo: 'Torneio de Confraternização Casamata',
+        categoria: 'competicao',
+        data: '2026-12-20',
+        horarioInicio: '08:30',
+        horarioFim: '16:30',
+        local: 'Clube Completo — Betim',
+        descricao: 'Competição festiva com pistas dinâmicas, aço reativo e premiação para a alcateia.',
+        createdBy: 'Marketing Casamata',
+      },
+      {
+        id: 'evt-6',
+        titulo: 'Recesso de Natal — Clube Fechado',
+        categoria: 'feriado',
+        data: '2026-12-25',
+        horarioInicio: '00:00',
+        horarioFim: '23:59',
+        local: 'Todas as unidades',
+        descricao: 'Comunicado oficial: clube fechado no feriado de Natal. Retornamos dia 26/12 às 09h.',
+        createdBy: 'Marketing Casamata',
+      },
+    ],
+    storeProducts: [
+      {
+        id: 'prd-1',
+        nome: 'Pistola G3 Toro Cal. 9x19mm — Preta Fosca',
+        categoria: 'Armas',
+        descricao: 'Sistema optic ready, 3 carregadores de 17 tiros, acabamento Tenifer de alta resistência. Venda mediante documentação CR/SINARM.',
+        preco: 4890,
+        precoPromocional: 4590,
+        fotoUrl: '/src/assets/images/hero_estande_tiro_1796825525225.jpg',
+        formasPagamento: ['PIX (5% desc.)', 'Cartão até 12x', 'Débito', 'Transferência'],
+        estoque: 4,
+        destaque: true,
+        calibreOuEspecificacao: '9x19mm · Cano 4"',
+        criadoPorRole: 'venda',
+        createdAt: now,
+      },
+      {
+        id: 'prd-2',
+        nome: 'Caixa Munição 9x19mm Luger ETOG 124gr (50 un.)',
+        categoria: 'Munições',
+        descricao: 'Munição original de fábrica para treino e competição esportiva, excelente constância balística.',
+        preco: 365,
+        precoPromocional: 339,
+        fotoUrl: '/src/assets/images/loja_equipamentos_taticos_1796825527263.jpg',
+        formasPagamento: ['PIX', 'Cartão até 6x', 'Débito', 'Dinheiro'],
+        estoque: 42,
+        destaque: true,
+        calibreOuEspecificacao: '9x19mm · 50 unidades',
+        criadoPorRole: 'venda',
+        createdAt: now,
+      },
+      {
+        id: 'prd-3',
+        nome: 'Abafador Eletrônico Tático Slim Pro NRR 24dB',
+        categoria: 'Equipamentos',
+        descricao: 'Amplificação de voz ambiente com corte automático instantâneo acima de 82dB. Perfil baixo para armas longas.',
+        preco: 490,
+        precoPromocional: 429,
+        fotoUrl: '/src/assets/images/loja_equipamentos_taticos_1796825527263.jpg',
+        formasPagamento: ['PIX', 'Cartão até 10x', 'Débito'],
+        estoque: 15,
+        destaque: true,
+        calibreOuEspecificacao: 'NRR 24dB · Verde Oliva',
+        criadoPorRole: 'venda',
+        createdAt: now,
+      },
+      {
+        id: 'prd-4',
+        nome: 'Camisa Polo Dry-Fit Oficial Casamata Alcateia',
+        categoria: 'Vestuário',
+        descricao: 'Tecido tecnológico com proteção UV50+, brasão Casamata bordado em alta definição e corte ergonômico.',
+        preco: 159,
+        fotoUrl: '/src/assets/images/infra_clube_lounges_1796825524459.jpg',
+        formasPagamento: ['PIX', 'Cartão até 4x', 'Débito', 'Dinheiro'],
+        estoque: 28,
+        calibreOuEspecificacao: 'Tamanhos P ao GG',
+        criadoPorRole: 'venda',
+        createdAt: now,
+      },
+      {
+        id: 'prd-5',
+        nome: 'Faca Bushcraft Full Tang Aço 1070 + Bainha Couro',
+        categoria: 'Cutelaria',
+        descricao: 'Lâmina temperada de 5 polegadas com tratamento fosfatizado, empunhadura em G10 texturizado e bainha artesanal.',
+        preco: 420,
+        precoPromocional: 380,
+        fotoUrl: '/src/assets/images/loja_equipamentos_taticos_1796825527263.jpg',
+        formasPagamento: ['PIX', 'Cartão até 6x', 'Débito'],
+        estoque: 9,
+        calibreOuEspecificacao: 'Aço Carbono 1070 · 5"',
+        criadoPorRole: 'venda',
+        createdAt: now,
+      },
+      {
+        id: 'prd-6',
+        nome: 'Coldre Kydex Velado + Porta Carregador Duplo',
+        categoria: 'Para armas',
+        descricao: 'Termomoldado sob medida em Kydex 2mm importado com ajuste de retenção e clip metálico reforçado.',
+        preco: 310,
+        fotoUrl: '/src/assets/images/armaria_bancada_servico_1796825526444.jpg',
+        formasPagamento: ['PIX', 'Cartão até 6x', 'Débito'],
+        estoque: 18,
+        calibreOuEspecificacao: 'Compatível G2C / G3 / Glock',
+        criadoPorRole: 'venda',
+        createdAt: now,
+      },
+      {
+        id: 'prd-7',
+        nome: 'Revisão Completa + Limpeza Ultrassônica e Lubrificação',
+        categoria: 'Serviços de Armaria',
+        descricao: 'Desmontagem de 3º escalão, banho ultrassônico, inspeção de molas, percussor e teste funcional em bancada.',
+        preco: 220,
+        fotoUrl: '/src/assets/images/armaria_bancada_servico_1796825526444.jpg',
+        formasPagamento: ['PIX', 'Cartão até 3x', 'Débito', 'Dinheiro'],
+        estoque: 99,
+        calibreOuEspecificacao: 'Prazo médio: 48h úteis',
+        criadoPorRole: 'armeiro',
+        createdAt: now,
+      },
+      {
+        id: 'prd-8',
+        nome: 'Instalação e Zeragem de Red Dot / Mira de Trítio',
+        categoria: 'Serviços de Armaria',
+        descricao: 'Torque calibrado com trava química adequada, alinhamento a laser e aferição em estande a 15 metros.',
+        preco: 180,
+        fotoUrl: '/src/assets/images/armaria_bancada_servico_1796825526444.jpg',
+        formasPagamento: ['PIX', 'Cartão até 3x', 'Débito'],
+        estoque: 99,
+        calibreOuEspecificacao: 'Incluso teste em pista',
+        criadoPorRole: 'armeiro',
+        createdAt: now,
+      },
+    ],
+    mediaItems: [
+      {
+        id: 'med-1',
+        titulo: 'Etapa Regional IPSC — Melhores Momentos',
+        tipo: 'foto',
+        categoria: 'competicao',
+        url: '/src/assets/images/hero_estande_tiro_1796825525225.jpg',
+        data: '2026-11-22',
+        descricao: 'Registro das pistas dinâmicas disputadas no estande principal em Betim.',
+      },
+      {
+        id: 'med-2',
+        titulo: 'Turma de Formação Básica — Prática em Linha',
+        tipo: 'foto',
+        categoria: 'evento',
+        url: '/src/assets/images/curso_instrutor_tiro_1796825528326.jpg',
+        data: '2026-11-28',
+        descricao: 'Instrução individualizada de empunhadura, respiração e controle de gatilho.',
+      },
+      {
+        id: 'med-3',
+        titulo: 'Bastidores da Armaria — Alívio de Gatilho e Polimento',
+        tipo: 'video',
+        categoria: 'armaria',
+        url: '/src/assets/images/armaria_bancada_servico_1796825526444.jpg',
+        thumbnailUrl: '/src/assets/images/armaria_bancada_servico_1796825526444.jpg',
+        data: '2026-12-02',
+        descricao: 'Clipe curto (0:45) demonstrando o processo de polimento de rampa e aferição de peso de gatilho na bancada Casamata.',
+      },
+      {
+        id: 'med-4',
+        titulo: 'Inauguração do Novo Lounge e Sala de Aula',
+        tipo: 'foto',
+        categoria: 'estande',
+        url: '/src/assets/images/infra_clube_lounges_1796825524459.jpg',
+        data: '2026-12-05',
+        descricao: 'Espaço climatizado para recepção de filiados, familiares e briefings teóricos.',
+      },
+    ],
+    gunsmithSchedules: [
+      {
+        id: 'gsch-1',
+        nomeCliente: 'Carlos Eduardo Mendonça',
+        cpf: '123.456.789-01',
+        telefone: '(31) 98841-2201',
+        email: 'carlos.mendonca@exemplo.com.br',
+        modeloArma: 'Taurus TS9 9mm',
+        calibre: '9x19mm',
+        tipoSolicitacao: 'agendamento-envio',
+        servicoDesejado: 'Instalação de mira de trítio + limpeza ultrassônica',
+        dataPreferencial: '2026-12-14',
+        observacoes: 'Levarei com 2 carregadores e maleta rígida.',
+        status: 'agendado',
+        valorEstimado: 360,
+        createdAt: now,
+      },
+    ],
+    gunsmithOrders: [
+      {
+        id: 'gord-1',
+        dataEntrada: '2026-12-07',
+        horaEntrada: '10:30',
+        cpf: '123.456.789-01',
+        nomeProprietario: 'Carlos Eduardo Mendonça',
+        acessoriosInseridos: 'Maleta rígida preta, cadeado e lanterna tática acoplada',
+        carregadores: '2 carregadores 17T',
+        craf: 'CRAF-MG-992841',
+        sigma: 'SIGMA-4RM-77821',
+        sinarm: 'N/A',
+        guia: 'GT-2026-88412',
+        porte: 'Porte de Trânsito (CAC)',
+        servicos: 'Revisão 3º Escalão + Polimento de Rampa + Troca de Mola Recuperadora',
+        valorServico: 340,
+        descricaoServico: 'Limpeza completa em cuba ultrassônica, troca do kit de molas de 15lbs e aferição em estande.',
+        dataEntrega: '2026-12-11',
+        status: 'Em Bancada',
+        movimentacoes: [
+          {
+            dataHora: '2026-12-07 10:30',
+            status: 'Entrada',
+            observacao: 'Recebida na armaria com documentação conferida.',
+            responsavel: 'Roberto Nogueira (Armaria)',
+          },
+          {
+            dataHora: '2026-12-08 14:15',
+            status: 'Em Bancada',
+            observacao: 'Desmontagem iniciada e banho ultrassônico concluído.',
+            responsavel: 'Roberto Nogueira (Armaria)',
+          },
+        ],
+        createdAt: now,
+      },
+    ],
+    consumptionItems: [
+      {
+        id: 'cit-1',
+        nome: 'Munição 9x19mm Recarregada',
+        valorSocio: 5.5,
+        valorVisitante: 6.5,
+        valorConvidado: 5.5,
+        estoque: 2500,
+        consumivel: true,
+        categoria: 'Munição',
+        createdBy: 'Diretoria Casamata',
+      },
+      {
+        id: 'cit-2',
+        nome: 'Munição .380 ACP Recarregada',
+        valorSocio: 5.2,
+        valorVisitante: 6.2,
+        valorConvidado: 5.2,
+        estoque: 1800,
+        consumivel: true,
+        categoria: 'Munição',
+        createdBy: 'Diretoria Casamata',
+      },
+      {
+        id: 'cit-3',
+        nome: 'Munição .38 SPL Recarregada',
+        valorSocio: 5.0,
+        valorVisitante: 6.0,
+        valorConvidado: 5.0,
+        estoque: 1200,
+        consumivel: true,
+        categoria: 'Munição',
+        createdBy: 'Diretoria Casamata',
+      },
+      {
+        id: 'cit-4',
+        nome: 'Alvo Oficial 4 Cores / IPSC Papelão',
+        valorSocio: 8.0,
+        valorVisitante: 12.0,
+        valorConvidado: 10.0,
+        estoque: 400,
+        consumivel: true,
+        categoria: 'Alvos',
+        createdBy: 'Recepção Casamata',
+      },
+      {
+        id: 'cit-5',
+        nome: 'Locação de Pistola do Clube (por sessão)',
+        valorSocio: 40.0,
+        valorVisitante: 90.0,
+        valorConvidado: 60.0,
+        estoque: 14,
+        consumivel: false,
+        categoria: 'Equipamento / Locação',
+        createdBy: 'Armaria Casamata',
+      },
+      {
+        id: 'cit-6',
+        nome: 'Kit Proteção (Abafador + Óculos Balístico)',
+        valorSocio: 0,
+        valorVisitante: 25.0,
+        valorConvidado: 15.0,
+        estoque: 30,
+        consumivel: false,
+        categoria: 'Equipamento / Locação',
+        createdBy: 'Recepção Casamata',
+      },
+      {
+        id: 'cit-7',
+        nome: 'Diária de Pista / Estande',
+        valorSocio: 0,
+        valorVisitante: 120.0,
+        valorConvidado: 60.0,
+        estoque: 999,
+        consumivel: false,
+        categoria: 'Pista',
+        createdBy: 'Diretoria Casamata',
+      },
+    ],
+    comandas: [
+      {
+        id: 'cmd-1',
+        numero: 'CMD-2026-0101',
+        clientType: 'filiado',
+        filiadoId: 'usr-filiado-1',
+        clienteNome: 'Carlos Eduardo Mendonça',
+        clienteCpf: '123.456.789-01',
+        clienteTelefone: '(31) 98841-2201',
+        numeroFiliacao: 'CM-1042',
+        openedAt: '2026-12-08T15:10:00.000Z',
+        openedByUserId: 'usr-recepcao-1',
+        openedByName: 'Juliana Costa Ribeiro',
+        status: 'fechada',
+        assignedInstructorId: 'usr-instrutor-1',
+        assignedInstructorName: 'Marcos Vinícius Rocha',
+        assignedAt: '2026-12-08T15:14:00.000Z',
+        closedAt: '2026-12-08T16:45:00.000Z',
+        closedByUserId: 'usr-recepcao-1',
+        closedByName: 'Juliana Costa Ribeiro',
+        formaPagamento: 'PIX',
+        items: [
+          {
+            id: 'cli-1',
+            consumptionItemId: 'cit-1',
+            nomeProduto: 'Munição 9x19mm Recarregada',
+            quantidade: 50,
+            valorUnitario: 5.5,
+            subtotal: 275,
+            consumivel: true,
+            addedByUserId: 'usr-instrutor-1',
+            addedByName: 'Marcos Vinícius Rocha',
+            addedAt: '2026-12-08T15:20:00.000Z',
+          },
+          {
+            id: 'cli-2',
+            consumptionItemId: 'cit-4',
+            nomeProduto: 'Alvo Oficial 4 Cores / IPSC Papelão',
+            quantidade: 2,
+            valorUnitario: 8.0,
+            subtotal: 16,
+            consumivel: true,
+            addedByUserId: 'usr-instrutor-1',
+            addedByName: 'Marcos Vinícius Rocha',
+            addedAt: '2026-12-08T15:20:00.000Z',
+          },
+        ],
+        total: 291,
+      },
+      {
+        id: 'cmd-2',
+        numero: 'CMD-2026-0102',
+        clientType: 'filiado',
+        filiadoId: 'usr-filiado-2',
+        clienteNome: 'Fernanda Alves Teixeira',
+        clienteCpf: '234.567.890-12',
+        clienteTelefone: '(31) 99120-3344',
+        numeroFiliacao: 'CM-1088',
+        openedAt: '2026-12-09T13:30:00.000Z',
+        openedByUserId: 'usr-recepcao-1',
+        openedByName: 'Juliana Costa Ribeiro',
+        status: 'aberta',
+        items: [],
+        total: 0,
+      },
+    ],
+    competitionResults: [
+      {
+        id: 'res-1',
+        filiadoId: 'usr-filiado-1',
+        filiadoNome: 'Carlos Eduardo Mendonça',
+        campeonato: 'Campeonato Mineiro Casamata 2026',
+        etapa: '4ª Etapa — Precisão 10m',
+        modalidade: 'Pistola Production',
+        calibre: '9x19mm',
+        pontuacao: 188,
+        colocacao: '2º Lugar Geral',
+        data: '2026-11-14',
+      },
+      {
+        id: 'res-2',
+        filiadoId: 'usr-filiado-1',
+        filiadoNome: 'Carlos Eduardo Mendonça',
+        campeonato: 'Copa Betim de Tiro Esportivo',
+        etapa: 'Etapa Única',
+        modalidade: 'Duelo 20 Segundos',
+        calibre: '9x19mm',
+        pontuacao: 194,
+        colocacao: '1º Lugar Categoria',
+        data: '2026-10-18',
+      },
+      {
+        id: 'res-3',
+        filiadoId: 'usr-filiado-2',
+        filiadoNome: 'Fernanda Alves Teixeira',
+        campeonato: 'Campeonato Mineiro Casamata 2026',
+        etapa: '4ª Etapa — Precisão 10m',
+        modalidade: 'Pistola Damas',
+        calibre: '.380 ACP',
+        pontuacao: 184,
+        colocacao: '1º Lugar Damas',
+        data: '2026-11-14',
+      },
+    ],
+    habitualidades: [
+      {
+        id: 'hab-1',
+        filiadoId: 'usr-filiado-1',
+        filiadoNome: 'Carlos Eduardo Mendonça',
+        data: '2026-12-08',
+        estande: 'Estande Indoor Casamata — Pista 4',
+        calibre: '9x19mm',
+        armaUtilizada: 'Pistola G3 Toro (CRAF-MG-992841)',
+        quantidadeDisparos: 50,
+        instrutorResponsavel: 'Marcos Vinícius Rocha',
+        protocolo: 'HAB-2026-4410',
+      },
+      {
+        id: 'hab-2',
+        filiadoId: 'usr-filiado-1',
+        filiadoNome: 'Carlos Eduardo Mendonça',
+        data: '2026-11-14',
+        estande: 'Estande Principal Casamata',
+        calibre: '9x19mm',
+        armaUtilizada: 'Pistola G3 Toro (CRAF-MG-992841)',
+        quantidadeDisparos: 80,
+        instrutorResponsavel: 'Helena Vasconcelos',
+        protocolo: 'HAB-2026-4198',
+      },
+      {
+        id: 'hab-3',
+        filiadoId: 'usr-filiado-2',
+        filiadoNome: 'Fernanda Alves Teixeira',
+        data: '2026-11-29',
+        estande: 'Estande Indoor Casamata — Pista 2',
+        calibre: '.380 ACP',
+        armaUtilizada: 'Pistola PT-838C',
+        quantidadeDisparos: 60,
+        instrutorResponsavel: 'Helena Vasconcelos',
+        protocolo: 'HAB-2026-4302',
+      },
+    ],
+    supportTickets: [
+      {
+        id: 'tkt-1',
+        filiadoId: 'usr-filiado-1',
+        filiadoNome: 'Carlos Eduardo Mendonça',
+        assunto: 'Solicitação de Declaração de Habitualidade 2026',
+        categoria: 'Habitualidade',
+        status: 'em-atendimento',
+        mensagens: [
+          {
+            id: 'msg-1',
+            senderId: 'usr-filiado-1',
+            senderName: 'Carlos Eduardo Mendonça',
+            senderRole: 'Filiado',
+            texto: 'Olá! Gostaria de solicitar a emissão consolidada das minhas habitualidades de 2026 para atualização no SisGCorp.',
+            createdAt: '2026-12-07T14:00:00.000Z',
+          },
+          {
+            id: 'msg-2',
+            senderId: 'usr-recepcao-1',
+            senderName: 'Juliana Costa Ribeiro',
+            senderRole: 'Recepção',
+            texto: 'Olá Carlos! Já conferimos seus registros de treino e etapas. O documento consolidado já foi disponibilizado na sua aba Documentos.',
+            createdAt: '2026-12-07T15:20:00.000Z',
+          },
+        ],
+        createdAt: '2026-12-07T14:00:00.000Z',
+        updatedAt: '2026-12-07T15:20:00.000Z',
+      },
+    ],
+    documents: [
+      {
+        id: 'doc-1',
+        filiadoId: 'usr-filiado-1',
+        filiadoNome: 'Carlos Eduardo Mendonça',
+        titulo: 'Declaração de Filiação Ativa — 2026',
+        tipo: 'Declaração de Filiação',
+        direcao: 'enviado-pelo-clube',
+        nomeArquivo: 'declaracao_filiacao_CM1042.txt',
+        conteudoTexto:
+          'CASAMATA CLUBE DE TIRO E CAÇA - BETIM/MG\nDECLARAÇÃO OFICIAL DE FILIAÇÃO\nDeclaramos que Carlos Eduardo Mendonça (CPF 123.456.789-01, Filiação CM-1042) encontra-se regularmente filiado e ativo junto a esta entidade para fins de comprovação perante a 4ª Região Militar.',
+        status: 'disponivel',
+        enviadoPorNome: 'Juliana Costa Ribeiro (Recepção)',
+        createdAt: '2026-12-05T11:00:00.000Z',
+      },
+      {
+        id: 'doc-2',
+        filiadoId: 'usr-filiado-1',
+        filiadoNome: 'Carlos Eduardo Mendonça',
+        titulo: 'Relatório de Habitualidades Consolidado 2026',
+        tipo: 'Habitualidade',
+        direcao: 'enviado-pelo-clube',
+        nomeArquivo: 'habitualidades_2026_CM1042.txt',
+        conteudoTexto:
+          'CASAMATA CLUBE DE TIRO E CAÇA\nEXTRATO DE HABITUALIDADES\nFiliado: Carlos Eduardo Mendonça (CR-482910-4RM)\nRegistros Validados: 08/12/2026 (50 disparos 9mm) · 14/11/2026 (80 disparos 9mm)\nAutenticação: Diretoria Técnica Casamata.',
+        status: 'disponivel',
+        enviadoPorNome: 'Juliana Costa Ribeiro (Recepção)',
+        createdAt: '2026-12-07T15:18:00.000Z',
+      },
+    ],
+    contactMessages: [],
+    newsletterSubscribers: [],
+  };
+}
+
+function loadStaticDb(): LocalDatabase {
+  if (memoryFallbackDb) return memoryFallbackDb;
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as LocalDatabase;
+      if (parsed && parsed.settings && Array.isArray(parsed.users)) {
+        memoryFallbackDb = parsed;
+        return parsed;
+      }
+    }
+  } catch {
+    // Ignore storage unavailability
+  }
+  memoryFallbackDb = createInitialStaticDb();
+  saveStaticDb(memoryFallbackDb);
+  return memoryFallbackDb;
+}
+
+function saveStaticDb(db: LocalDatabase): void {
+  memoryFallbackDb = db;
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function getAuthedUser(db: LocalDatabase): LocalStoredUser {
+  if (!staticSessionUserId) {
+    throw new Error('Autenticação necessária.');
+  }
+  const user = db.users.find((u) => u.id === staticSessionUserId && u.ativo);
+  if (!user) {
+    throw new Error('Sessão expirada.');
+  }
+  return user;
+}
+
+function hasAnyRole(user: LocalStoredUser, allowed: UserRole[]): boolean {
+  if (user.roles.includes('administrador')) return true;
+  return user.roles.some((r) => allowed.includes(r));
+}
+
+export async function handleStaticFallbackRequest<T>(
+  url: string,
+  options: { method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'; body?: unknown } = {}
+): Promise<T> {
+  const method = options.method || 'GET';
+  const body = (options.body || {}) as Record<string, unknown>;
+  const db = loadStaticDb();
+  const path = url.split('?')[0];
+
+  // PUBLIC ROUTES
+  if (method === 'GET' && path === '/api/public/bootstrap') {
+    const adminUser = db.users.find((u) => u.roles.includes('administrador'));
+    const needsAdminClaim = !db.adminClaimed && (!adminUser || !adminUser.passwordHash);
+    return {
+      needsAdminClaim,
+      settings: db.settings,
+      instructors: db.instructors,
+      courses: db.courses,
+      calendarEvents: db.calendarEvents,
+      storeProducts: db.storeProducts,
+      mediaItems: db.mediaItems,
+    } as T;
+  }
+
+  if (method === 'POST' && path === '/api/public/course-enroll') {
+    const course = db.courses.find((c) => c.id === body.courseId);
+    if (!course) throw new Error('Curso não encontrado.');
+    if (course.vagasOcupadas >= course.vagasTotais) throw new Error('Turma sem vagas disponíveis.');
+    const enrollment: CourseEnrollment = {
+      id: makeId('enr'),
+      courseId: course.id,
+      courseTitle: course.titulo,
+      nome: String(body.nome || '').trim(),
+      cpf: String(body.cpf || '').trim(),
+      email: String(body.email || '').trim(),
+      telefone: String(body.telefone || '').trim(),
+      ehSocio: Boolean(body.ehSocio),
+      numeroFiliacao: body.ehSocio ? String(body.numeroFiliacao || '').trim() : undefined,
+      createdAt: new Date().toISOString(),
+    };
+    course.vagasOcupadas += 1;
+    db.courseEnrollments.unshift(enrollment);
+    saveStaticDb(db);
+    return { enrollment, course } as T;
+  }
+
+  if (method === 'POST' && path === '/api/public/armaria-schedule') {
+    const entry: GunsmithSchedule = {
+      id: makeId('gsch'),
+      nomeCliente: String(body.nomeCliente || '').trim(),
+      cpf: String(body.cpf || '').trim(),
+      telefone: String(body.telefone || '').trim(),
+      email: String(body.email || '').trim(),
+      modeloArma: String(body.modeloArma || '').trim(),
+      calibre: String(body.calibre || '').trim(),
+      tipoSolicitacao: body.tipoSolicitacao === 'agendamento-envio' ? 'agendamento-envio' : 'orcamento',
+      servicoDesejado: String(body.servicoDesejado || '').trim(),
+      dataPreferencial: String(body.dataPreferencial || '').trim(),
+      observacoes: String(body.observacoes || '').trim(),
+      status: 'pendente',
+      createdAt: new Date().toISOString(),
+    };
+    db.gunsmithSchedules.unshift(entry);
+    saveStaticDb(db);
+    return { schedule: entry } as T;
+  }
+
+  if (method === 'POST' && path === '/api/public/contact') {
+    const msg: ContactMessage = {
+      id: makeId('cnt'),
+      nome: String(body.nome || '').trim(),
+      email: String(body.email || '').trim(),
+      telefone: String(body.telefone || '').trim(),
+      assunto: String(body.assunto || 'Contato pelo site').trim(),
+      mensagem: String(body.mensagem || '').trim(),
+      createdAt: new Date().toISOString(),
+    };
+    db.contactMessages.unshift(msg);
+    saveStaticDb(db);
+    return { message: msg } as T;
+  }
+
+  if (method === 'POST' && path === '/api/public/newsletter') {
+    const email = String(body.email || '').trim().toLowerCase();
+    if (!db.newsletterSubscribers.some((s) => s.email === email)) {
+      db.newsletterSubscribers.unshift({
+        id: makeId('nws'),
+        nome: String(body.nome || '').trim(),
+        email,
+        createdAt: new Date().toISOString(),
+      });
+      saveStaticDb(db);
+    }
+    return { ok: true } as T;
+  }
+
+  // AUTH ROUTES (STATIC PREVIEW MODE)
+  if (method === 'POST' && path === '/api/auth/claim-admin') {
+    const email = String(body.email || '').trim().toLowerCase();
+    const password = String(body.password || '');
+    if (!email || !email.includes('@')) throw new Error('Informe um e-mail válido.');
+    if (password.length < 6) throw new Error('Defina uma senha com no mínimo 6 caracteres.');
+    const hash = await hashLocalPassword(password);
+    let admin = db.users.find((u) => u.roles.includes('administrador'));
+    if (admin) {
+      admin.nome = String(body.nome || '').trim() || admin.nome;
+      admin.email = email;
+      admin.passwordHash = hash;
+      admin.ativo = true;
+    } else {
+      admin = {
+        id: makeId('usr'),
+        nome: String(body.nome || '').trim() || 'Diretoria Casamata',
+        email,
+        cpf: '000.000.000-01',
+        telefone: '(31) 99702-1160',
+        numeroFiliacao: 'CM-0001',
+        roles: ['administrador'],
+        ativo: true,
+        passwordHash: hash,
+        createdAt: new Date().toISOString(),
+      };
+      db.users.unshift(admin);
+    }
+    db.adminClaimed = true;
+    saveStaticDb(db);
+    staticSessionUserId = admin.id;
+    return { token: `static-${makeId('tok')}`, user: toPublicUser(admin) } as T;
+  }
+
+  if (method === 'POST' && path === '/api/auth/login') {
+    const identifier = String(body.identifier || '').trim().toLowerCase();
+    const password = String(body.password || '');
+    const normalizedDigits = identifier.replace(/\D/g, '');
+    const user = db.users.find(
+      (u) =>
+        u.ativo &&
+        (u.email.toLowerCase() === identifier ||
+          (u.numeroFiliacao && u.numeroFiliacao.toLowerCase() === identifier) ||
+          (normalizedDigits.length >= 11 && u.cpf.replace(/\D/g, '') === normalizedDigits))
+    );
+    if (!user || !(await verifyLocalPassword(password, user.passwordHash))) {
+      throw new Error('Credenciais inválidas.');
+    }
+    staticSessionUserId = user.id;
+    return { token: `static-${makeId('tok')}`, user: toPublicUser(user) } as T;
+  }
+
+  if (method === 'GET' && path === '/api/auth/me') {
+    const user = getAuthedUser(db);
+    return { user: toPublicUser(user) } as T;
+  }
+
+  // PORTAL SUMMARY
+  if (method === 'GET' && path === '/api/portal/summary') {
+    const user = getAuthedUser(db);
+    const isAdmin = user.roles.includes('administrador');
+    const canSeeUsers = hasAnyRole(user, ['recepcao', 'marketing', 'instrutor', 'armeiro']);
+    const canSeeAllComandas = hasAnyRole(user, ['recepcao']);
+    let comandas: Comanda[] = [];
+    if (isAdmin || canSeeAllComandas) {
+      comandas = db.comandas;
+    } else {
+      const seen = new Set<string>();
+      for (const c of db.comandas) {
+        const allowInstructor =
+          user.roles.includes('instrutor') &&
+          ((c.status === 'aberta' && !c.assignedInstructorId) || c.assignedInstructorId === user.id);
+        const allowFiliado = user.roles.includes('filiado') && c.filiadoId === user.id;
+        if ((allowInstructor || allowFiliado) && !seen.has(c.id)) {
+          seen.add(c.id);
+          comandas.push(c);
+        }
+      }
+    }
+    return {
+      user: toPublicUser(user),
+      settings: db.settings,
+      users: canSeeUsers ? db.users.map(toPublicUser) : [toPublicUser(user)],
+      comandas,
+      consumptionItems: hasAnyRole(user, ['instrutor', 'armeiro', 'recepcao']) ? db.consumptionItems : [],
+      storeProducts: hasAnyRole(user, ['venda', 'armeiro']) ? db.storeProducts : [],
+      calendarEvents: db.calendarEvents,
+      courses: db.courses,
+      courseEnrollments: hasAnyRole(user, ['marketing', 'recepcao']) ? db.courseEnrollments : [],
+      instructors: db.instructors,
+      mediaItems: db.mediaItems,
+      gunsmithSchedules: hasAnyRole(user, ['armeiro']) ? db.gunsmithSchedules : [],
+      gunsmithOrders: hasAnyRole(user, ['armeiro']) ? db.gunsmithOrders : [],
+      competitionResults: hasAnyRole(user, ['recepcao', 'marketing', 'instrutor'])
+        ? db.competitionResults
+        : db.competitionResults.filter((r) => r.filiadoId === user.id),
+      habitualidades: hasAnyRole(user, ['recepcao', 'instrutor'])
+        ? db.habitualidades
+        : db.habitualidades.filter((h) => h.filiadoId === user.id),
+      supportTickets: hasAnyRole(user, ['recepcao'])
+        ? db.supportTickets
+        : db.supportTickets.filter((t) => t.filiadoId === user.id),
+      documents: hasAnyRole(user, ['recepcao'])
+        ? db.documents
+        : db.documents.filter((d) => d.filiadoId === user.id),
+      contactMessages: hasAnyRole(user, ['recepcao', 'marketing']) ? db.contactMessages : [],
+    } as T;
+  }
+
+  // THEME & SETTINGS
+  if (method === 'PATCH' && path === '/api/settings/theme') {
+    getAuthedUser(db);
+    if (typeof body.activeTheme === 'string') db.settings.activeTheme = body.activeTheme as SiteThemeId;
+    if (typeof body.announcementText === 'string') db.settings.announcementText = body.announcementText.trim();
+    if (typeof body.wolfInteractiveEnabled === 'boolean') db.settings.wolfInteractiveEnabled = body.wolfInteractiveEnabled;
+    db.settings.updatedAt = new Date().toISOString();
+    saveStaticDb(db);
+    return { settings: db.settings } as T;
+  }
+
+  // USERS
+  if (method === 'POST' && path === '/api/users') {
+    const actor = getAuthedUser(db);
+    const password = String(body.password || '');
+    const hash = await hashLocalPassword(password);
+    const roles: UserRole[] =
+      actor.roles.includes('administrador') && Array.isArray(body.roles) && body.roles.length > 0
+        ? (body.roles as UserRole[])
+        : ['filiado'];
+    const newUser: LocalStoredUser = {
+      id: makeId('usr'),
+      nome: String(body.nome || '').trim(),
+      email: String(body.email || '').trim().toLowerCase(),
+      cpf: String(body.cpf || '').trim(),
+      telefone: String(body.telefone || '').trim(),
+      numeroFiliacao: String(body.numeroFiliacao || '').trim() || `CM-${db.users.length + 1090}`,
+      crNumero: String(body.crNumero || '').trim() || undefined,
+      crValidade: String(body.crValidade || '').trim() || undefined,
+      roles,
+      ativo: true,
+      passwordHash: hash,
+      createdAt: new Date().toISOString(),
+    };
+    db.users.unshift(newUser);
+    saveStaticDb(db);
+    return { user: toPublicUser(newUser) } as T;
+  }
+
+  if (method === 'PATCH' && path.startsWith('/api/users/')) {
+    getAuthedUser(db);
+    const id = path.slice('/api/users/'.length);
+    const target = db.users.find((u) => u.id === id);
+    if (!target) throw new Error('Usuário não encontrado.');
+    if (typeof body.nome === 'string' && body.nome.trim()) target.nome = body.nome.trim();
+    if (typeof body.telefone === 'string') target.telefone = body.telefone.trim();
+    if (typeof body.ativo === 'boolean') target.ativo = body.ativo;
+    if (Array.isArray(body.roles) && body.roles.length > 0) target.roles = body.roles as UserRole[];
+    if (typeof body.newPassword === 'string' && body.newPassword.length >= 6) {
+      target.passwordHash = await hashLocalPassword(body.newPassword);
+    }
+    saveStaticDb(db);
+    return { user: toPublicUser(target) } as T;
+  }
+
+  // CALENDAR
+  if (method === 'POST' && path === '/api/calendar') {
+    const actor = getAuthedUser(db);
+    const evt: CalendarEvent = {
+      id: makeId('evt'),
+      titulo: String(body.titulo || '').trim(),
+      categoria: (body.categoria as CalendarCategory) || 'funcionamento',
+      data: String(body.data || ''),
+      horarioInicio: String(body.horarioInicio || '09:00'),
+      horarioFim: String(body.horarioFim || '18:00'),
+      local: String(body.local || 'Casamata Betim'),
+      descricao: String(body.descricao || ''),
+      createdBy: actor.nome,
+    };
+    db.calendarEvents.push(evt);
+    db.calendarEvents.sort((a, b) => a.data.localeCompare(b.data));
+    saveStaticDb(db);
+    return { event: evt } as T;
+  }
+
+  if (method === 'DELETE' && path.startsWith('/api/calendar/')) {
+    getAuthedUser(db);
+    const id = path.slice('/api/calendar/'.length);
+    db.calendarEvents = db.calendarEvents.filter((e) => e.id !== id);
+    saveStaticDb(db);
+    return { ok: true } as T;
+  }
+
+  // COURSES
+  if (method === 'POST' && path === '/api/courses') {
+    getAuthedUser(db);
+    const course: Course = {
+      id: makeId('crs'),
+      titulo: String(body.titulo || '').trim(),
+      categoria: String(body.categoria || 'Formação'),
+      data: String(body.data || ''),
+      horario: String(body.horario || '08:30 às 13:00'),
+      cargaHoraria: String(body.cargaHoraria || '5 horas'),
+      instrutorNome: String(body.instrutorNome || 'Equipe Casamata'),
+      valorSocio: Number(body.valorSocio) || 0,
+      valorNaoSocio: Number(body.valorNaoSocio) || 0,
+      vagasTotais: Number(body.vagasTotais) || 10,
+      vagasOcupadas: 0,
+      descricao: String(body.descricao || ''),
+      imagemUrl: String(body.imagemUrl || '/src/assets/images/curso_instrutor_tiro_1796825528326.jpg'),
+      status: 'aberto',
+    };
+    db.courses.unshift(course);
+    saveStaticDb(db);
+    return { course } as T;
+  }
+
+  if (method === 'DELETE' && path.startsWith('/api/courses/')) {
+    getAuthedUser(db);
+    const id = path.slice('/api/courses/'.length);
+    db.courses = db.courses.filter((c) => c.id !== id);
+    saveStaticDb(db);
+    return { ok: true } as T;
+  }
+
+  // MEDIA
+  if (method === 'POST' && path === '/api/media') {
+    getAuthedUser(db);
+    const item: MediaItem = {
+      id: makeId('med'),
+      titulo: String(body.titulo || '').trim(),
+      tipo: body.tipo === 'video' ? 'video' : 'foto',
+      categoria: (body.categoria as MediaItem['categoria']) || 'evento',
+      url: String(body.url || '/src/assets/images/hero_estande_tiro_1796825525225.jpg'),
+      thumbnailUrl: String(body.thumbnailUrl || '/src/assets/images/hero_estande_tiro_1796825525225.jpg'),
+      data: String(body.data || new Date().toISOString().slice(0, 10)),
+      descricao: String(body.descricao || ''),
+    };
+    db.mediaItems.unshift(item);
+    saveStaticDb(db);
+    return { mediaItem: item } as T;
+  }
+
+  if (method === 'DELETE' && path.startsWith('/api/media/')) {
+    getAuthedUser(db);
+    const id = path.slice('/api/media/'.length);
+    db.mediaItems = db.mediaItems.filter((m) => m.id !== id);
+    saveStaticDb(db);
+    return { ok: true } as T;
+  }
+
+  // STORE
+  if (method === 'POST' && path === '/api/store') {
+    getAuthedUser(db);
+    const product: StoreProduct = {
+      id: makeId('prd'),
+      nome: String(body.nome || '').trim(),
+      categoria: (body.categoria as StoreCategory) || 'Equipamentos',
+      descricao: String(body.descricao || ''),
+      preco: Number(body.preco) || 0,
+      precoPromocional: body.precoPromocional ? Number(body.precoPromocional) : undefined,
+      fotoUrl: String(body.fotoUrl || '/src/assets/images/loja_equipamentos_taticos_1796825527263.jpg'),
+      formasPagamento: Array.isArray(body.formasPagamento) ? (body.formasPagamento as string[]) : ['PIX', 'Cartão'],
+      estoque: Number(body.estoque) || 1,
+      destaque: Boolean(body.destaque),
+      calibreOuEspecificacao: String(body.calibreOuEspecificacao || ''),
+      criadoPorRole: 'administrador',
+      createdAt: new Date().toISOString(),
+    };
+    db.storeProducts.unshift(product);
+    saveStaticDb(db);
+    return { product } as T;
+  }
+
+  if (method === 'DELETE' && path.startsWith('/api/store/')) {
+    getAuthedUser(db);
+    const id = path.slice('/api/store/'.length);
+    db.storeProducts = db.storeProducts.filter((p) => p.id !== id);
+    saveStaticDb(db);
+    return { ok: true } as T;
+  }
+
+  // CONSUMPTION ITEMS
+  if (method === 'POST' && path === '/api/consumption-items') {
+    const actor = getAuthedUser(db);
+    const item: ConsumptionItem = {
+      id: makeId('cit'),
+      nome: String(body.nome || '').trim(),
+      valorSocio: Number(body.valorSocio) || 0,
+      valorVisitante: Number(body.valorVisitante) || 0,
+      valorConvidado: Number(body.valorConvidado) || 0,
+      estoque: Number(body.estoque) || 0,
+      consumivel: Boolean(body.consumivel),
+      categoria: String(body.categoria || 'Geral'),
+      createdBy: actor.nome,
+    };
+    db.consumptionItems.unshift(item);
+    saveStaticDb(db);
+    return { item } as T;
+  }
+
+  if (method === 'DELETE' && path.startsWith('/api/consumption-items/')) {
+    getAuthedUser(db);
+    const id = path.slice('/api/consumption-items/'.length);
+    db.consumptionItems = db.consumptionItems.filter((i) => i.id !== id);
+    saveStaticDb(db);
+    return { ok: true } as T;
+  }
+
+  // COMANDAS
+  if (method === 'POST' && path === '/api/comandas') {
+    const actor = getAuthedUser(db);
+    const clientType = (body.clientType as ComandaClientType) || 'filiado';
+    const filiado = clientType === 'filiado' ? db.users.find((u) => u.id === body.filiadoId) : undefined;
+    const sponsor = clientType === 'convidado' ? db.users.find((u) => u.id === body.linkedFiliadoId) : undefined;
+    const comanda: Comanda = {
+      id: makeId('cmd'),
+      numero: `CMD-${new Date().getFullYear()}-${String(db.comandas.length + 101).padStart(4, '0')}`,
+      clientType,
+      filiadoId: filiado?.id,
+      clienteNome: filiado ? filiado.nome : String(body.clienteNome || ''),
+      clienteCpf: filiado ? filiado.cpf : String(body.clienteCpf || ''),
+      clienteTelefone: filiado ? filiado.telefone : String(body.clienteTelefone || ''),
+      numeroFiliacao: filiado?.numeroFiliacao,
+      linkedFiliadoId: sponsor?.id,
+      linkedFiliadoNome: sponsor?.nome,
+      openedAt: new Date().toISOString(),
+      openedByUserId: actor.id,
+      openedByName: actor.nome,
+      status: 'aberta',
+      items: [],
+      total: 0,
+    };
+    db.comandas.unshift(comanda);
+    saveStaticDb(db);
+    return { comanda } as T;
+  }
+
+  if (method === 'POST' && /^\/api\/comandas\/[^/]+\/(claim|release|items|close)$/.test(path)) {
+    const actor = getAuthedUser(db);
+    const [, , , id, action] = path.split('/');
+    const comanda = db.comandas.find((c) => c.id === id);
+    if (!comanda) throw new Error('Comanda não encontrada.');
+    if (action === 'claim') {
+      comanda.status = 'em-atendimento';
+      comanda.assignedInstructorId = actor.id;
+      comanda.assignedInstructorName = actor.nome;
+      comanda.assignedAt = new Date().toISOString();
+    } else if (action === 'release') {
+      comanda.status = 'aberta';
+      comanda.assignedInstructorId = undefined;
+      comanda.assignedInstructorName = undefined;
+      comanda.assignedAt = undefined;
+    } else if (action === 'items') {
+      const item = db.consumptionItems.find((i) => i.id === body.consumptionItemId);
+      if (!item) throw new Error('Produto de consumo não encontrado.');
+      const quantidade = Math.max(1, Math.floor(Number(body.quantidade) || 1));
+      const valorUnitario =
+        comanda.clientType === 'filiado'
+          ? item.valorSocio
+          : comanda.clientType === 'convidado'
+            ? item.valorConvidado
+            : item.valorVisitante;
+      const subtotal = Number((valorUnitario * quantidade).toFixed(2));
+      if (item.consumivel) item.estoque = Math.max(0, item.estoque - quantidade);
+      comanda.items.push({
+        id: makeId('cli'),
+        consumptionItemId: item.id,
+        nomeProduto: item.nome,
+        quantidade,
+        valorUnitario,
+        subtotal,
+        consumivel: item.consumivel,
+        addedByUserId: actor.id,
+        addedByName: actor.nome,
+        addedAt: new Date().toISOString(),
+      });
+      comanda.total = Number(comanda.items.reduce((acc, l) => acc + l.subtotal, 0).toFixed(2));
+    } else if (action === 'close') {
+      comanda.status = 'fechada';
+      comanda.closedAt = new Date().toISOString();
+      comanda.closedByUserId = actor.id;
+      comanda.closedByName = actor.nome;
+      comanda.formaPagamento = String(body.formaPagamento || 'PIX');
+    }
+    saveStaticDb(db);
+    return { comanda } as T;
+  }
+
+  // ARMARIA
+  if (method === 'POST' && path === '/api/armaria/orders') {
+    const actor = getAuthedUser(db);
+    const order: GunsmithOrder = {
+      id: makeId('gord'),
+      dataEntrada: String(body.dataEntrada || new Date().toISOString().slice(0, 10)),
+      horaEntrada: String(body.horaEntrada || '09:00'),
+      cpf: String(body.cpf || ''),
+      nomeProprietario: String(body.nomeProprietario || ''),
+      acessoriosInseridos: String(body.acessoriosInseridos || ''),
+      carregadores: String(body.carregadores || ''),
+      craf: String(body.craf || ''),
+      sigma: String(body.sigma || ''),
+      sinarm: String(body.sinarm || ''),
+      guia: String(body.guia || ''),
+      porte: String(body.porte || ''),
+      servicos: String(body.servicos || ''),
+      valorServico: Number(body.valorServico) || 0,
+      descricaoServico: String(body.descricaoServico || ''),
+      dataEntrega: String(body.dataEntrega || ''),
+      status: 'Entrada',
+      movimentacoes: [
+        {
+          dataHora: `${String(body.dataEntrada || new Date().toISOString().slice(0, 10))} ${String(body.horaEntrada || '09:00')}`,
+          status: 'Entrada',
+          observacao: 'Registro inicial de entrada na armaria.',
+          responsavel: actor.nome,
+        },
+      ],
+      createdAt: new Date().toISOString(),
+    };
+    db.gunsmithOrders.unshift(order);
+    saveStaticDb(db);
+    return { order } as T;
+  }
+
+  if (method === 'PATCH' && /^\/api\/armaria\/orders\/[^/]+\/move$/.test(path)) {
+    const actor = getAuthedUser(db);
+    const id = path.split('/')[4];
+    const order = db.gunsmithOrders.find((o) => o.id === id);
+    if (!order) throw new Error('Ordem não encontrada.');
+    const status = (body.status as GunsmithOrderStatus) || order.status;
+    order.status = status;
+    order.movimentacoes.push({
+      dataHora: new Date().toISOString().replace('T', ' ').slice(0, 16),
+      status,
+      observacao: String(body.observacao || `Status atualizado para ${status}.`),
+      responsavel: actor.nome,
+    });
+    saveStaticDb(db);
+    return { order } as T;
+  }
+
+  if (method === 'PATCH' && path.startsWith('/api/armaria/schedules/')) {
+    getAuthedUser(db);
+    const id = path.slice('/api/armaria/schedules/'.length);
+    const sch = db.gunsmithSchedules.find((s) => s.id === id);
+    if (!sch) throw new Error('Agendamento não encontrado.');
+    if (typeof body.status === 'string') sch.status = body.status as GunsmithSchedule['status'];
+    if (body.valorEstimado !== undefined) sch.valorEstimado = Number(body.valorEstimado) || 0;
+    saveStaticDb(db);
+    return { schedule: sch } as T;
+  }
+
+  // RESULTS, HABITUALIDADES, TICKETS, DOCUMENTS
+  if (method === 'POST' && path === '/api/results') {
+    getAuthedUser(db);
+    const filiado = db.users.find((u) => u.id === body.filiadoId);
+    if (!filiado) throw new Error('Filiado não encontrado.');
+    const result: CompetitionResult = {
+      id: makeId('res'),
+      filiadoId: filiado.id,
+      filiadoNome: filiado.nome,
+      campeonato: String(body.campeonato || 'Campeonato Casamata'),
+      etapa: String(body.etapa || 'Etapa Oficial'),
+      modalidade: String(body.modalidade || 'Pistola'),
+      calibre: String(body.calibre || '9x19mm'),
+      pontuacao: Number(body.pontuacao) || 0,
+      colocacao: String(body.colocacao || 'Classificado'),
+      data: String(body.data || new Date().toISOString().slice(0, 10)),
+    };
+    db.competitionResults.unshift(result);
+    saveStaticDb(db);
+    return { result } as T;
+  }
+
+  if (method === 'POST' && path === '/api/habitualidades') {
+    const actor = getAuthedUser(db);
+    const filiado = db.users.find((u) => u.id === body.filiadoId);
+    if (!filiado) throw new Error('Filiado não encontrado.');
+    const hab: Habitualidade = {
+      id: makeId('hab'),
+      filiadoId: filiado.id,
+      filiadoNome: filiado.nome,
+      data: String(body.data || new Date().toISOString().slice(0, 10)),
+      estande: String(body.estande || 'Estande Casamata'),
+      calibre: String(body.calibre || '9x19mm'),
+      armaUtilizada: String(body.armaUtilizada || 'Acervo Pessoal'),
+      quantidadeDisparos: Number(body.quantidadeDisparos) || 50,
+      instrutorResponsavel: String(body.instrutorResponsavel || actor.nome),
+      protocolo: `HAB-${new Date().getFullYear()}-${db.habitualidades.length + 4500}`,
+    };
+    db.habitualidades.unshift(hab);
+    saveStaticDb(db);
+    return { habitualidade: hab } as T;
+  }
+
+  if (method === 'POST' && path === '/api/tickets') {
+    const actor = getAuthedUser(db);
+    const now = new Date().toISOString();
+    const ticket: SupportTicket = {
+      id: makeId('tkt'),
+      filiadoId: actor.id,
+      filiadoNome: actor.nome,
+      assunto: String(body.assunto || 'Chamado'),
+      categoria: (body.categoria as SupportTicket['categoria']) || 'Outros',
+      status: 'aberto',
+      mensagens: [
+        {
+          id: makeId('msg'),
+          senderId: actor.id,
+          senderName: actor.nome,
+          senderRole: hasAnyRole(actor, ['recepcao']) ? 'Recepção' : 'Filiado',
+          texto: String(body.texto || ''),
+          createdAt: now,
+        },
+      ],
+      createdAt: now,
+      updatedAt: now,
+    };
+    db.supportTickets.unshift(ticket);
+    saveStaticDb(db);
+    return { ticket } as T;
+  }
+
+  if (method === 'POST' && /^\/api\/tickets\/[^/]+\/reply$/.test(path)) {
+    const actor = getAuthedUser(db);
+    const id = path.split('/')[3];
+    const ticket = db.supportTickets.find((t) => t.id === id);
+    if (!ticket) throw new Error('Chamado não encontrado.');
+    const now = new Date().toISOString();
+    ticket.mensagens.push({
+      id: makeId('msg'),
+      senderId: actor.id,
+      senderName: actor.nome,
+      senderRole: hasAnyRole(actor, ['recepcao']) ? 'Recepção' : 'Filiado',
+      texto: String(body.texto || ''),
+      createdAt: now,
+    });
+    if (typeof body.status === 'string') ticket.status = body.status as SupportTicket['status'];
+    ticket.updatedAt = now;
+    saveStaticDb(db);
+    return { ticket } as T;
+  }
+
+  if (method === 'POST' && path === '/api/documents') {
+    const actor = getAuthedUser(db);
+    const isStaff = hasAnyRole(actor, ['recepcao']);
+    const target = isStaff && body.filiadoId ? db.users.find((u) => u.id === body.filiadoId) || actor : actor;
+    const doc: MemberDocument = {
+      id: makeId('doc'),
+      filiadoId: target.id,
+      filiadoNome: target.nome,
+      titulo: String(body.titulo || 'Documento'),
+      tipo: (body.tipo as MemberDocument['tipo']) || 'Outro',
+      direcao: isStaff ? 'enviado-pelo-clube' : 'enviado-pelo-filiado',
+      nomeArquivo: String(body.nomeArquivo || 'documento_casamata.txt'),
+      conteudoTexto: String(body.conteudoTexto || ''),
+      status: isStaff ? 'disponivel' : 'pendente',
+      enviadoPorNome: actor.nome,
+      createdAt: new Date().toISOString(),
+    };
+    db.documents.unshift(doc);
+    saveStaticDb(db);
+    return { document: doc } as T;
+  }
+
+  if (method === 'PATCH' && /^\/api\/documents\/[^/]+\/status$/.test(path)) {
+    getAuthedUser(db);
+    const id = path.split('/')[3];
+    const doc = db.documents.find((d) => d.id === id);
+    if (!doc) throw new Error('Documento não encontrado.');
+    if (typeof body.status === 'string') doc.status = body.status as MemberDocument['status'];
+    saveStaticDb(db);
+    return { document: doc } as T;
+  }
+
+  throw new Error('Operação indisponível no modo estático. Ative o servidor Node.js na Hostinger para este recurso.');
+}

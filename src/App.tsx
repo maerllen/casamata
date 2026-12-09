@@ -50,7 +50,18 @@ export default function App() {
   const fetchPublic = useCallback(async () => {
     try {
       const data = await apiRequest<PublicBootstrap>('/api/public/bootstrap');
-      setPublicData(data);
+      if (!data || !data.settings) {
+        throw new Error('Resposta incompleta do servidor Casamata.');
+      }
+      setPublicData({
+        needsAdminClaim: Boolean(data.needsAdminClaim),
+        settings: data.settings,
+        instructors: Array.isArray(data.instructors) ? data.instructors : [],
+        courses: Array.isArray(data.courses) ? data.courses : [],
+        calendarEvents: Array.isArray(data.calendarEvents) ? data.calendarEvents : [],
+        storeProducts: Array.isArray(data.storeProducts) ? data.storeProducts : [],
+        mediaItems: Array.isArray(data.mediaItems) ? data.mediaItems : [],
+      });
       setLoadError(null);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'Erro ao conectar com o servidor Casamata.');
@@ -71,7 +82,7 @@ export default function App() {
     fetchPublic();
   }, [fetchPublic]);
 
-  const activeThemeId = publicData?.settings.activeTheme || 'padrao';
+  const activeThemeId = publicData?.settings?.activeTheme || 'padrao';
   const theme = SITE_THEMES[activeThemeId] || SITE_THEMES.padrao;
 
   useEffect(() => {

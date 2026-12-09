@@ -3,7 +3,6 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
-import { createServer as createViteServer } from 'vite';
 import {
   hashPassword,
   initDatabase,
@@ -1491,30 +1490,44 @@ app.get('/api/health', (_req, res) => {
   });
 });
 
+// Ensure unknown /api/* routes always return JSON (never HTML index.html)
+app.all('/api/*', (_req, res) => {
+  res.status(404).json({ error: 'Rota de API não encontrada.' });
+});
+
 // =========================================================================
 // VITE DEV MIDDLEWARE OR PRODUCTION STATIC SERVING
 // =========================================================================
 
 async function startServer() {
   await initDatabase();
-  const isProd = process.env.NODE_ENV === 'production' && fs.existsSync(path.resolve(process.cwd(), 'dist', 'index.html'));
+
+  const distPath = path.resolve(process.cwd(), 'dist');
+  const distIndex = path.join(distPath, 'index.html');
+  const isDevCommand =
+    process.env.npm_lifecycle_event === 'dev' || process.env.NODE_ENV === 'development';
+  const isProd =
+    fs.existsSync(distIndex) &&
+    (process.env.NODE_ENV === 'production' ||
+      process.argv.includes('--prod') ||
+      !isDevCommand);
 
   if (!isProd) {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
     });
     app.use(vite.middlewares);
   } else {
-    const distPath = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distPath));
     app.get('*', (_req, res) => {
-      res.sendFile(path.join(distPath, 'index.html'));
+      res.sendFile(distIndex);
     });
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Casamata server listening on http://0.0.0.0:${PORT}`);
+    console.log(`Casamata server listening on http://0.0.0.0:${PORT} (${isProd ? 'production' : 'development'})`);
   });
 }
 

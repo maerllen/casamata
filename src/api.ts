@@ -1,9 +1,18 @@
 // Centralized API client holding Bearer token in memory only (never in localStorage/sessionStorage)
+import {
+  activateStaticFallback,
+  clearStaticSession,
+  handleStaticFallbackRequest,
+  isStaticFallbackActive,
+} from './localFallback';
 
 let inMemoryToken: string | null = null;
 
 export function setAuthToken(token: string | null): void {
   inMemoryToken = token;
+  if (!token) {
+    clearStaticSession();
+  }
 }
 
 export function getAuthToken(): string | null {
@@ -17,6 +26,10 @@ export async function apiRequest<T>(
     body?: unknown;
   } = {}
 ): Promise<T> {
+  if (isStaticFallbackActive()) {
+    return handleStaticFallbackRequest<T>(url, options);
+  }
+
   const headers: Record<string, string> = {
     Accept: 'application/json',
   };
@@ -27,16 +40,47 @@ export async function apiRequest<T>(
     headers['Authorization'] = `Bearer ${inMemoryToken}`;
   }
 
-  const res = await fetch(url, {
-    method: options.method || 'GET',
-    headers,
-    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-  });
-
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error((data && typeof data.error === 'string' && data.error) || `Erro HTTP ${res.status}`);
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: options.method || 'GET',
+      headers,
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+    });
+  } catch {
+    // Backend server unavailable (e.g. static deployment on Hostinger)
+    activateStaticFallback();
+    return handleStaticFallbackRequest<T>(url, options);
   }
+
+  const contentType = (res.headers.get('content-type') || '').toLowerCase();
+  if (!contentType.includes('application/json')) {
+    // Static host returned HTML (e.g. SPA fallback index.html or 404 HTML page) for /api/*
+    activateStaticFallback();
+    return handleStaticFallbackRequest<T>(url, options);
+  }
+
+  let data: unknown;
+  try {
+    data = await res.json();
+  } catch {
+    activateStaticFallback();
+    return handleStaticFallbackRequest<T>(url, options);
+  }
+
+  if (!res.ok) {
+    // If bootstrap route itself is missing on a static proxy, fall back cleanly
+    if (url === '/api/public/bootstrap' && (res.status === 404 || res.status === 405 || res.status >= 502)) {
+      activateStaticFallback();
+      return handleStaticFallbackRequest<T>(url, options);
+    }
+    const errMsg =
+      data && typeof data === 'object' && 'error' in data && typeof (data as { error?: unknown }).error === 'string'
+        ? (data as { error: string }).error
+        : `Erro HTTP ${res.status}`;
+    throw new Error(errMsg);
+  }
+
   return data as T;
 }
 
