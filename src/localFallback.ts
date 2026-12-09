@@ -1,3 +1,15 @@
+import {
+  calculateShippingQuote,
+  formatCep,
+  formatCnpj,
+  generateBoletoDigitableLine,
+  generatePixBrCode,
+  getDefaultPaymentConfig,
+  getEffectiveProductPrice,
+  getProductWeightKg,
+  isProductControlled,
+  toPublicEcommerceConfig,
+} from './ecommerceUtils';
 import type {
   CalendarCategory,
   CalendarEvent,
@@ -10,6 +22,10 @@ import type {
   ContactMessage,
   Course,
   CourseEnrollment,
+  EcommerceOrder,
+  EcommerceOrderItem,
+  EcommerceOrderStatus,
+  EcommercePaymentMethod,
   GunsmithOrder,
   GunsmithOrderStatus,
   GunsmithSchedule,
@@ -18,6 +34,8 @@ import type {
   MediaItem,
   MemberDocument,
   NewsletterSubscriber,
+  PaymentConfig,
+  ShippingMethodId,
   SiteSettings,
   SiteThemeId,
   StockEntry,
@@ -53,6 +71,8 @@ interface LocalDatabase {
   documents: MemberDocument[];
   contactMessages: ContactMessage[];
   newsletterSubscribers: NewsletterSubscriber[];
+  paymentConfig: PaymentConfig;
+  ecommerceOrders: EcommerceOrder[];
 }
 
 const STORAGE_KEY = 'casamata_static_db_v1';
@@ -208,6 +228,24 @@ function normalizeStaticDb(db: LocalDatabase): LocalDatabase {
   }
   if (!Array.isArray(db.stockEntries)) {
     db.stockEntries = [];
+  }
+  db.paymentConfig = {
+    ...getDefaultPaymentConfig(),
+    ...(db.paymentConfig || {}),
+  };
+  if (!Array.isArray(db.ecommerceOrders)) {
+    db.ecommerceOrders = [];
+  }
+  if (Array.isArray(db.storeProducts)) {
+    db.storeProducts = db.storeProducts.map((p, idx) => ({
+      ...p,
+      sku: p.sku || `CM-${String(idx + 1).padStart(4, '0')}`,
+      pesoKg: typeof p.pesoKg === 'number' && p.pesoKg > 0 ? p.pesoKg : getProductWeightKg(p),
+      alturaCm: p.alturaCm || 12,
+      larguraCm: p.larguraCm || 18,
+      comprimentoCm: p.comprimentoCm || 24,
+      produtoControlado: typeof p.produtoControlado === 'boolean' ? p.produtoControlado : isProductControlled(p),
+    }));
   }
   return db;
 }
@@ -1030,6 +1068,8 @@ function createInitialStaticDb(): LocalDatabase {
     ],
     contactMessages: [],
     newsletterSubscribers: [],
+    paymentConfig: getDefaultPaymentConfig(now),
+    ecommerceOrders: [],
   };
 }
 
@@ -1101,6 +1141,7 @@ export async function handleStaticFallbackRequest<T>(
       calendarEvents: db.calendarEvents.filter((e) => !e.archived),
       storeProducts: db.storeProducts.filter((p) => p.visivelNaLoja !== false),
       mediaItems: db.mediaItems.filter((m) => !m.archived),
+      ecommerceConfig: toPublicEcommerceConfig(db.paymentConfig, false),
     } as T;
   }
 
@@ -1296,6 +1337,15 @@ export async function handleStaticFallbackRequest<T>(
         ? db.documents
         : db.documents.filter((d) => d.filiadoId === user.id),
       contactMessages: hasAnyRole(user, ['recepcao', 'marketing']) ? db.contactMessages : [],
+      paymentConfig: isAdmin
+        ? { ...db.paymentConfig, accessTokenConfigured: false, webhookSecretConfigured: false }
+        : null,
+      ecommerceOrders:
+        isAdmin || hasAnyRole(user, ['venda', 'recepcao'])
+          ? db.ecommerceOrders
+          : db.ecommerceOrders.filter(
+              (o) => o.userId === user.id || o.clienteCpf.replace(/\D/g, '') === user.cpf.replace(/\D/g, '')
+            ),
     } as T;
   }
 
@@ -2304,6 +2354,199 @@ export async function handleStaticFallbackRequest<T>(
       db.instructors = db.instructors.filter((i) => i.id !== id);
       saveStaticDb(db);
       return { ok: true } as T;
+    }
+    if (path.startsWith('/api/ecommerce/orders/')) {
+      const id = path.slice('/api/ecommerce/orders/'.length);
+      db.ecommerceOrders = db.ecommerceOrders.filter((o) => o.id !== id);
+      saveStaticDb(db);
+      return { ok: true } as T;
+    }
+  }
+
+  // E-COMMERCE SHIPPING QUOTE
+  if (method === 'POST' && path === '/api/ecommerce/shipping/quote') {
+    const cepDigits = String(body.cep || '').replace(/\D/g, '');
+    if (cepDigits.length !== 8) throw new Error('Informe um CEP válido com 8 dígitos.');
+    const rawItems = Array.isArray(body.items) ? body.items : [];
+    if (rawItems.length === 0) throw new Error('Adicione itens ao carrinho para calcular o frete.');
+    const resolved = rawItems.map((row: unknown) => {
+      const r = row as { productId?: string; quantidade?: number };
+      const product = db.storeProducts.find((p) => p.id === r.productId && p.visivelNaLoja !== false);
+      if (!product) throw new Error('Produto indisponível.');
+      return { product, quantidade: Math.max(1, Math.floor(Number(r.quantidade) || 1)) };
+    });
+    return calculateShippingQuote(cepDigits, resolved, db.paymentConfig) as T;
+  }
+
+  // E-COMMERCE CREATE ORDER
+  if (method === 'POST' && path === '/api/ecommerce/orders') {
+    const rawItems = Array.isArray(body.items) ? body.items : [];
+    if (rawItems.length === 0) throw new Error('Seu carrinho está vazio.');
+    const cpfDigits = String(body.clienteCpf || '').replace(/\D/g, '');
+    if (cpfDigits.length !== 11) throw new Error('Informe um CPF válido (11 dígitos).');
+    const freteMetodo = String(body.freteMetodo || 'retirada') as ShippingMethodId;
+    const metodoPagamento = String(body.metodoPagamento || 'pix') as EcommercePaymentMethod;
+    const cepDigits = String(body.cep || '').replace(/\D/g, '') || db.paymentConfig.cepOrigem.replace(/\D/g, '');
+    const resolved = rawItems.map((row: unknown) => {
+      const r = row as { productId?: string; quantidade?: number };
+      const product = db.storeProducts.find((p) => p.id === r.productId && p.visivelNaLoja !== false);
+      if (!product) throw new Error('Produto indisponível.');
+      const qty = Math.max(1, Math.floor(Number(r.quantidade) || 1));
+      if (product.categoria !== 'Serviços de Armaria' && product.estoque < qty) {
+        throw new Error(`Estoque insuficiente para ${product.nome}.`);
+      }
+      return { product, quantidade: qty };
+    });
+    const quote = calculateShippingQuote(cepDigits, resolved, db.paymentConfig);
+    const ship = quote.opcoes.find((o) => o.id === freteMetodo);
+    if (!ship) throw new Error('Modalidade de frete indisponível para estes itens.');
+    for (const { product, quantidade } of resolved) {
+      if (product.categoria !== 'Serviços de Armaria') {
+        product.estoque = Math.max(0, product.estoque - quantidade);
+      }
+    }
+    const items: EcommerceOrderItem[] = resolved.map(({ product, quantidade }) => {
+      const pu = getEffectiveProductPrice(product);
+      return {
+        productId: product.id,
+        sku: product.sku,
+        nome: product.nome,
+        categoria: product.categoria,
+        fotoUrl: product.fotoUrl,
+        quantidade,
+        precoUnitario: pu,
+        subtotal: Number((pu * quantidade).toFixed(2)),
+        pesoKg: getProductWeightKg(product),
+      };
+    });
+    const subtotal = Number(items.reduce((a, b) => a + b.subtotal, 0).toFixed(2));
+    const desc =
+      metodoPagamento === 'pix'
+        ? Number(((subtotal * (db.paymentConfig.descontoPixPercentual || 0)) / 100).toFixed(2))
+        : 0;
+    const total = Number(Math.max(0.01, subtotal - desc + ship.valor).toFixed(2));
+    const now = new Date().toISOString();
+    const numero = `PED-${new Date().getFullYear()}-${String(db.ecommerceOrders.length + 1).padStart(4, '0')}`;
+    const order: EcommerceOrder = {
+      id: makeId('ord'),
+      numero,
+      userId: staticSessionUserId || undefined,
+      clienteNome: String(body.clienteNome || '').trim(),
+      clienteCpf: `${cpfDigits.slice(0, 3)}.${cpfDigits.slice(3, 6)}.${cpfDigits.slice(6, 9)}-${cpfDigits.slice(9)}`,
+      clienteEmail: String(body.clienteEmail || '').trim(),
+      clienteTelefone: String(body.clienteTelefone || '').trim(),
+      numeroCr: String(body.numeroCr || '').trim() || undefined,
+      cep: formatCep(cepDigits),
+      logradouro: freteMetodo === 'retirada' ? db.paymentConfig.enderecoOrigem : String(body.logradouro || ''),
+      numeroEndereco: freteMetodo === 'retirada' ? 'S/N' : String(body.numeroEndereco || ''),
+      complemento: String(body.complemento || '') || undefined,
+      bairro: freteMetodo === 'retirada' ? 'Angola' : String(body.bairro || ''),
+      cidade: freteMetodo === 'retirada' ? db.paymentConfig.cidadeOrigem : String(body.cidade || ''),
+      uf: freteMetodo === 'retirada' ? db.paymentConfig.ufOrigem : String(body.uf || '').toUpperCase(),
+      freteMetodo,
+      freteNome: ship.nome,
+      freteValor: ship.valor,
+      fretePrazo: ship.prazoDiasUteis,
+      items,
+      subtotal,
+      desconto: desc,
+      total,
+      metodoPagamento,
+      parcelas: metodoPagamento === 'cartao_credito' ? Math.max(1, Number(body.parcelas) || 1) : 1,
+      status: 'aguardando_pagamento',
+      mercadoPagoStatus: 'pending',
+      mercadoPagoPreferenceId: `MP-SBX-${makeId('ref').toUpperCase()}`,
+      pixCopiaECola:
+        metodoPagamento === 'pix'
+          ? generatePixBrCode({
+              chavePix: db.paymentConfig.chavePix || db.paymentConfig.cnpj.replace(/\D/g, ''),
+              nomeRecebedor: db.paymentConfig.nomeFantasia,
+              cidade: db.paymentConfig.cidadeOrigem,
+              valor: total,
+              txid: numero,
+            })
+          : undefined,
+      boletoLinhaDigitavel:
+        metodoPagamento === 'boleto' ? generateBoletoDigitableLine(numero, total) : undefined,
+      createdAt: now,
+      updatedAt: now,
+    };
+    db.ecommerceOrders.unshift(order);
+    saveStaticDb(db);
+    return { order } as T;
+  }
+
+  // E-COMMERCE TRACK ORDER
+  if (method === 'GET' && path.startsWith('/api/ecommerce/orders/track/')) {
+    const numero = decodeURIComponent(path.slice('/api/ecommerce/orders/track/'.length)).toUpperCase();
+    const qs = new URLSearchParams(url.split('?')[1] || '');
+    const cpfDigits = (qs.get('cpf') || '').replace(/\D/g, '');
+    const order = db.ecommerceOrders.find(
+      (o) => o.numero.toUpperCase() === numero && o.clienteCpf.replace(/\D/g, '') === cpfDigits
+    );
+    if (!order) throw new Error('Pedido não encontrado para este número e CPF.');
+    return { order } as T;
+  }
+
+  // E-COMMERCE SANDBOX CONFIRM
+  if (method === 'POST' && path.startsWith('/api/ecommerce/orders/') && path.endsWith('/confirm-sandbox')) {
+    const id = path.slice('/api/ecommerce/orders/'.length, -'/confirm-sandbox'.length);
+    const order = db.ecommerceOrders.find((o) => o.id === id);
+    if (!order) throw new Error('Pedido não encontrado.');
+    const now = new Date().toISOString();
+    order.status = 'pago';
+    order.mercadoPagoStatus = 'approved';
+    order.mercadoPagoPaymentId = `MP-PAY-${Date.now().toString().slice(-8)}`;
+    order.pagoEm = now;
+    order.updatedAt = now;
+    saveStaticDb(db);
+    return { order } as T;
+  }
+
+  // E-COMMERCE UPDATE ORDER STATUS
+  if (method === 'PATCH' && path.startsWith('/api/ecommerce/orders/')) {
+    const user = getAuthedUser(db);
+    if (!hasAnyRole(user, ['venda', 'recepcao'])) throw new Error('Sem permissão.');
+    const id = path.slice('/api/ecommerce/orders/'.length);
+    const order = db.ecommerceOrders.find((o) => o.id === id);
+    if (!order) throw new Error('Pedido não encontrado.');
+    const prev = order.status;
+    if (typeof body.status === 'string') {
+      order.status = body.status as EcommerceOrderStatus;
+      if (order.status === 'cancelado' && prev !== 'cancelado') {
+        for (const it of order.items) {
+          const prod = db.storeProducts.find((p) => p.id === it.productId);
+          if (prod && prod.categoria !== 'Serviços de Armaria') prod.estoque += it.quantidade;
+        }
+      }
+    }
+    if (typeof body.codigoRastreio === 'string') order.codigoRastreio = body.codigoRastreio.trim() || undefined;
+    if (typeof body.observacoes === 'string') order.observacoes = body.observacoes.trim() || undefined;
+    order.updatedAt = new Date().toISOString();
+    saveStaticDb(db);
+    return { order } as T;
+  }
+
+  // ADMIN PAYMENT CONFIG
+  if (path === '/api/admin/payment-config') {
+    const user = getAuthedUser(db);
+    if (!user.roles.includes('administrador')) throw new Error('Acesso restrito ao Administrador.');
+    if (method === 'GET') {
+      return {
+        paymentConfig: { ...db.paymentConfig, accessTokenConfigured: false, webhookSecretConfigured: false },
+      } as T;
+    }
+    if (method === 'PATCH') {
+      const next = { ...db.paymentConfig, ...(body as Partial<PaymentConfig>) };
+      if (next.cnpj) next.cnpj = formatCnpj(next.cnpj);
+      if (next.cepOrigem) next.cepOrigem = formatCep(next.cepOrigem);
+      next.updatedAt = new Date().toISOString();
+      next.updatedBy = user.nome;
+      db.paymentConfig = next;
+      saveStaticDb(db);
+      return {
+        paymentConfig: { ...next, accessTokenConfigured: false, webhookSecretConfigured: false },
+      } as T;
     }
   }
 

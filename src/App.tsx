@@ -6,6 +6,7 @@ import type {
   Course,
   Instructor,
   MediaItem,
+  PublicEcommerceConfig,
   SiteSettings,
   StoreProduct,
   UserPublic,
@@ -21,9 +22,11 @@ import {
   InfrastructurePage,
   InstructorsPage,
   MediaPage,
-  StorePage,
 } from './pages/PublicPages';
+import { EcommerceStorePage, type CartEntry } from './pages/EcommerceStorePage';
 import { AdminPortal, type PortalData } from './portal/AdminPortal';
+
+const CART_STORAGE_KEY = 'casamata_cart_v1';
 
 interface PublicBootstrap {
   needsAdminClaim: boolean;
@@ -33,6 +36,7 @@ interface PublicBootstrap {
   calendarEvents: CalendarEvent[];
   storeProducts: StoreProduct[];
   mediaItems: MediaItem[];
+  ecommerceConfig?: PublicEcommerceConfig;
 }
 
 export default function App() {
@@ -46,6 +50,64 @@ export default function App() {
 
   const [currentUser, setCurrentUser] = useState<UserPublic | null>(null);
   const [portalData, setPortalData] = useState<PortalData | null>(null);
+  const [cartDrawerOpen, setCartDrawerOpen] = useState(false);
+  const [cart, setCart] = useState<CartEntry[]>(() => {
+    try {
+      const raw = window.localStorage.getItem(CART_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          return parsed.filter(
+            (i): i is CartEntry =>
+              Boolean(i && typeof i.productId === 'string' && typeof i.quantidade === 'number' && i.quantidade > 0)
+          );
+        }
+      }
+    } catch {
+      // ignore storage issues
+    }
+    return [];
+  });
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart));
+    } catch {
+      // ignore storage issues
+    }
+  }, [cart]);
+
+  const handleAddToCart = useCallback((product: StoreProduct, quantidade = 1) => {
+    const qtyToAdd = Math.max(1, Math.floor(quantidade));
+    const isService = product.categoria === 'Serviços de Armaria';
+    setCart((prev) => {
+      const existing = prev.find((i) => i.productId === product.id);
+      if (existing) {
+        const nextQty = isService
+          ? existing.quantidade + qtyToAdd
+          : Math.min(Math.max(1, product.estoque), existing.quantidade + qtyToAdd);
+        return prev.map((i) => (i.productId === product.id ? { ...i, quantidade: nextQty } : i));
+      }
+      const initialQty = isService ? qtyToAdd : Math.min(Math.max(1, product.estoque), qtyToAdd);
+      return [...prev, { productId: product.id, quantidade: initialQty }];
+    });
+  }, []);
+
+  const handleUpdateCartQty = useCallback((productId: string, quantidade: number) => {
+    if (quantidade <= 0) {
+      setCart((prev) => prev.filter((i) => i.productId !== productId));
+      return;
+    }
+    setCart((prev) => prev.map((i) => (i.productId === productId ? { ...i, quantidade } : i)));
+  }, []);
+
+  const handleRemoveFromCart = useCallback((productId: string) => {
+    setCart((prev) => prev.filter((i) => i.productId !== productId));
+  }, []);
+
+  const handleClearCart = useCallback(() => {
+    setCart([]);
+  }, []);
 
   const fetchPublic = useCallback(async () => {
     try {
@@ -61,6 +123,7 @@ export default function App() {
         calendarEvents: Array.isArray(data.calendarEvents) ? data.calendarEvents : [],
         storeProducts: Array.isArray(data.storeProducts) ? data.storeProducts : [],
         mediaItems: Array.isArray(data.mediaItems) ? data.mediaItems : [],
+        ecommerceConfig: data.ecommerceConfig,
       });
       setLoadError(null);
     } catch (err) {
@@ -170,6 +233,7 @@ export default function App() {
         activePage={activePage}
         onNavigate={handleNavigate}
         currentUser={currentUser}
+        cartCount={cart.reduce((acc, i) => acc + i.quantidade, 0)}
         onOpenAuth={() => setAuthModalOpen(true)}
         onOpenPortal={async () => {
           await fetchPortal();
@@ -185,7 +249,23 @@ export default function App() {
         {activePage === 'armaria' && <ArmariaPage {...sharedProps} />}
         {activePage === 'midias' && <MediaPage {...sharedProps} />}
         {activePage === 'infraestrutura' && <InfrastructurePage {...sharedProps} />}
-        {activePage === 'loja' && <StorePage {...sharedProps} />}
+        {activePage === 'loja' && (
+          <EcommerceStorePage
+            theme={theme}
+            settings={publicData.settings}
+            storeProducts={publicData.storeProducts}
+            ecommerceConfig={publicData.ecommerceConfig}
+            currentUser={currentUser}
+            cart={cart}
+            onAddToCart={handleAddToCart}
+            onUpdateCartQty={handleUpdateCartQty}
+            onRemoveFromCart={handleRemoveFromCart}
+            onClearCart={handleClearCart}
+            cartDrawerOpen={cartDrawerOpen}
+            onSetCartDrawerOpen={setCartDrawerOpen}
+            onRefreshPublic={fetchPublic}
+          />
+        )}
         {activePage === 'contato' && <ContactPage {...sharedProps} />}
       </main>
 

@@ -1205,6 +1205,12 @@ export function StoreSalesPanel({
     precoPromocional: '',
     estoque: '10',
     calibreOuEspecificacao: '',
+    sku: '',
+    pesoKg: '0.5',
+    alturaCm: '10',
+    larguraCm: '18',
+    comprimentoCm: '24',
+    produtoControlado: false,
     fotoUrl: '/src/assets/images/loja_equipamentos_taticos_1796825527263.jpg',
     formasPagamento: ['PIX', 'Cartão até 12x', 'Débito'],
     destaque: false,
@@ -1233,6 +1239,11 @@ export function StoreSalesPanel({
       preco: Number(form.preco),
       precoPromocional: form.precoPromocional ? Number(form.precoPromocional) : '',
       estoque: Number(form.estoque),
+      pesoKg: form.pesoKg ? Number(form.pesoKg) : 0.5,
+      alturaCm: form.alturaCm ? Number(form.alturaCm) : 10,
+      larguraCm: form.larguraCm ? Number(form.larguraCm) : 18,
+      comprimentoCm: form.comprimentoCm ? Number(form.comprimentoCm) : 24,
+      produtoControlado: Boolean(form.produtoControlado),
     };
     try {
       if (editingProductId) {
@@ -1392,6 +1403,82 @@ export function StoreSalesPanel({
             </div>
           </div>
 
+          <div
+            className="rounded-lg border p-3 space-y-2.5"
+            style={{ borderColor: theme.surfaceBorder }}
+          >
+            <div className="text-[11px] font-bold uppercase tracking-wider" style={{ color: theme.textMuted }}>
+              Logística & Cálculo de Frete
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[11px] font-semibold mb-1">SKU (Código)</label>
+                <input
+                  value={form.sku}
+                  onChange={(e) => setForm({ ...form, sku: e.target.value })}
+                  placeholder="Ex: CSM-001"
+                  className="w-full px-2.5 py-1.5 text-xs rounded-lg border bg-transparent font-mono-num"
+                  style={{ borderColor: theme.surfaceBorder }}
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold mb-1">Peso (kg)</label>
+                <input
+                  type="number"
+                  step="0.05"
+                  min={0.05}
+                  value={form.pesoKg}
+                  onChange={(e) => setForm({ ...form, pesoKg: e.target.value })}
+                  className="w-full px-2.5 py-1.5 text-xs rounded-lg border bg-transparent font-mono-num"
+                  style={{ borderColor: theme.surfaceBorder }}
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="block text-[11px] font-semibold mb-1">Alt. (cm)</label>
+                <input
+                  type="number"
+                  min={1}
+                  value={form.alturaCm}
+                  onChange={(e) => setForm({ ...form, alturaCm: e.target.value })}
+                  className="w-full px-2 py-1.5 text-xs rounded-lg border bg-transparent font-mono-num"
+                  style={{ borderColor: theme.surfaceBorder }}
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold mb-1">Larg. (cm)</label>
+                <input
+                  type="number"
+                  min={1}
+                  value={form.larguraCm}
+                  onChange={(e) => setForm({ ...form, larguraCm: e.target.value })}
+                  className="w-full px-2 py-1.5 text-xs rounded-lg border bg-transparent font-mono-num"
+                  style={{ borderColor: theme.surfaceBorder }}
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold mb-1">Comp. (cm)</label>
+                <input
+                  type="number"
+                  min={1}
+                  value={form.comprimentoCm}
+                  onChange={(e) => setForm({ ...form, comprimentoCm: e.target.value })}
+                  className="w-full px-2 py-1.5 text-xs rounded-lg border bg-transparent font-mono-num"
+                  style={{ borderColor: theme.surfaceBorder }}
+                />
+              </div>
+            </div>
+            <label className="flex items-center gap-2 text-xs cursor-pointer pt-0.5">
+              <input
+                type="checkbox"
+                checked={form.produtoControlado}
+                onChange={(e) => setForm({ ...form, produtoControlado: e.target.checked })}
+              />
+              <span>Produto controlado (entrega restrita à Retirada Presencial no Clube)</span>
+            </label>
+          </div>
+
           <ImageField
             label="Foto do Produto"
             value={form.fotoUrl}
@@ -1511,6 +1598,12 @@ export function StoreSalesPanel({
                       precoPromocional: p.precoPromocional ? String(p.precoPromocional) : '',
                       estoque: String(p.estoque),
                       calibreOuEspecificacao: p.calibreOuEspecificacao || '',
+                      sku: p.sku || '',
+                      pesoKg: String(p.pesoKg ?? 0.5),
+                      alturaCm: String(p.alturaCm ?? 10),
+                      larguraCm: String(p.larguraCm ?? 18),
+                      comprimentoCm: String(p.comprimentoCm ?? 24),
+                      produtoControlado: Boolean(p.produtoControlado),
                       fotoUrl: p.fotoUrl,
                       formasPagamento: p.formasPagamento?.length ? p.formasPagamento : ['PIX'],
                       destaque: Boolean(p.destaque),

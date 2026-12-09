@@ -3,6 +3,7 @@ import {
   Award,
   Calendar,
   ClipboardList,
+  CreditCard,
   Database,
   ExternalLink,
   FileCode,
@@ -13,6 +14,7 @@ import {
   Palette,
   ShoppingBag,
   Trash2,
+  Truck,
   Users,
   Wrench,
 } from 'lucide-react';
@@ -27,12 +29,14 @@ import {
   type ContactMessage,
   type Course,
   type CourseEnrollment,
+  type EcommerceOrder,
   type GunsmithOrder,
   type GunsmithSchedule,
   type Habitualidade,
   type Instructor,
   type MediaItem,
   type MemberDocument,
+  type PaymentConfig,
   type SiteSettings,
   type StockEntry,
   type StoreProduct,
@@ -40,6 +44,7 @@ import {
   type UserPublic,
   type UserRole,
 } from '../types';
+import { getDefaultPaymentConfig } from '../ecommerceUtils';
 import { CasamataLogo } from '../components/CasamataLogo';
 import { ComandasModule } from './ComandasModule';
 import { ArmariaModule } from './ArmariaModule';
@@ -52,6 +57,8 @@ import {
 import { FiliadoSupportModule } from './FiliadoSupportModule';
 import { SiteContentAdminModule } from './SiteContentAdminModule';
 import { MaterialsServicesModule } from './MaterialsServicesModule';
+import { PaymentSettingsModule } from './PaymentSettingsModule';
+import { EcommerceOrdersModule } from './EcommerceOrdersModule';
 
 export interface PortalData {
   user: UserPublic;
@@ -73,6 +80,8 @@ export interface PortalData {
   supportTickets: SupportTicket[];
   documents: MemberDocument[];
   contactMessages: ContactMessage[];
+  paymentConfig?: PaymentConfig | null;
+  ecommerceOrders?: EcommerceOrder[];
 }
 
 type PortalSectionId =
@@ -83,6 +92,8 @@ type PortalSectionId =
   | 'filiado'
   | 'armaria'
   | 'loja'
+  | 'pedidos'
+  | 'pagamentos'
   | 'temas'
   | 'calendario'
   | 'usuarios';
@@ -155,6 +166,20 @@ export function AdminPortal({
         id: 'loja',
         label: hasRole('venda') ? 'Loja Virtual (Vendas)' : 'Produtos Loja & Armaria',
         icon: ShoppingBag,
+      });
+    }
+    if (hasRole('venda', 'recepcao', 'filiado')) {
+      list.push({
+        id: 'pedidos',
+        label: hasRole('venda', 'recepcao') ? 'Pedidos E-Commerce' : 'Meus Pedidos Online',
+        icon: Truck,
+      });
+    }
+    if (hasRole('administrador')) {
+      list.push({
+        id: 'pagamentos',
+        label: 'Pagamentos & Mercado Pago',
+        icon: CreditCard,
       });
     }
     if (hasRole('marketing')) {
@@ -562,6 +587,24 @@ export function AdminPortal({
             <StoreSalesPanel
               theme={theme}
               storeProducts={data.storeProducts}
+              onRefresh={onRefresh}
+            />
+          )}
+
+          {safeSection === 'pedidos' && (
+            <EcommerceOrdersModule
+              theme={theme}
+              orders={data.ecommerceOrders || []}
+              canManageOrders={hasRole('venda', 'recepcao')}
+              isAdmin={hasRole('administrador')}
+              onRefresh={onRefresh}
+            />
+          )}
+
+          {safeSection === 'pagamentos' && hasRole('administrador') && (
+            <PaymentSettingsModule
+              theme={theme}
+              paymentConfig={data.paymentConfig || getDefaultPaymentConfig()}
               onRefresh={onRefresh}
             />
           )}

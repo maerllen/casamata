@@ -13,12 +13,28 @@ import {
   type StoredUser,
 } from './server/db';
 import { isMySQLActive } from './server/mysql';
+import {
+  calculateShippingQuote,
+  formatCep,
+  formatCnpj,
+  generateBoletoDigitableLine,
+  generatePixBrCode,
+  getEffectiveProductPrice,
+  getProductWeightKg,
+  isProductControlled,
+  toPublicEcommerceConfig,
+} from './src/ecommerceUtils';
 import type {
   CalendarCategory,
   ComandaClientType,
   ConsumptionKind,
   ConsumptionSector,
+  EcommerceOrder,
+  EcommerceOrderItem,
+  EcommerceOrderStatus,
+  EcommercePaymentMethod,
   GunsmithOrderStatus,
+  ShippingMethodId,
   SiteThemeId,
   StoreCategory,
   UserRole,
@@ -34,6 +50,8 @@ const SESSION_SECRET =
     : crypto.randomBytes(32).toString('hex');
 
 const ADMIN_ENV_PASSCODE = (process.env.ADMIN_PASSCODE || '').trim();
+const MERCADO_PAGO_ACCESS_TOKEN = (process.env.MERCADO_PAGO_ACCESS_TOKEN || '').trim();
+const MERCADO_PAGO_WEBHOOK_SECRET = (process.env.MERCADO_PAGO_WEBHOOK_SECRET || '').trim();
 
 app.use(express.json({ limit: '25mb' }));
 
@@ -280,6 +298,7 @@ app.get('/api/public/bootstrap', (_req, res) => {
     calendarEvents: db.calendarEvents.filter((e) => !e.archived),
     storeProducts: db.storeProducts.filter((p) => p.visivelNaLoja !== false),
     mediaItems: db.mediaItems.filter((m) => !m.archived),
+    ecommerceConfig: toPublicEcommerceConfig(db.paymentConfig, Boolean(MERCADO_PAGO_ACCESS_TOKEN)),
   });
 });
 
@@ -593,6 +612,16 @@ app.get('/api/portal/summary', requireAuth, (req: AuthedRequest, res) => {
         return false;
       });
 
+  const userCpfDigits = user.cpf.replace(/\D/g, '');
+  const ecommerceOrders =
+    isAdmin || hasAnyRole(user, ['venda', 'recepcao'])
+      ? db.ecommerceOrders || []
+      : (db.ecommerceOrders || []).filter(
+          (o) =>
+            o.userId === user.id ||
+            (userCpfDigits.length === 11 && o.clienteCpf.replace(/\D/g, '') === userCpfDigits)
+        );
+
   res.json({
     user: toPublicUser(user),
     settings: db.settings,
@@ -613,6 +642,14 @@ app.get('/api/portal/summary', requireAuth, (req: AuthedRequest, res) => {
     supportTickets: tickets,
     documents,
     contactMessages: hasAnyRole(user, ['recepcao', 'marketing']) ? db.contactMessages : [],
+    paymentConfig: isAdmin
+      ? {
+          ...db.paymentConfig,
+          accessTokenConfigured: Boolean(MERCADO_PAGO_ACCESS_TOKEN),
+          webhookSecretConfigured: Boolean(MERCADO_PAGO_WEBHOOK_SECRET),
+        }
+      : null,
+    ecommerceOrders,
   });
 });
 
@@ -1225,6 +1262,15 @@ app.post('/api/store', requireAuth, requireRoles('venda', 'armeiro', 'recepcao')
     destaque: visivelNaLoja ? Boolean(req.body?.destaque) : false,
     visivelNaLoja,
     calibreOuEspecificacao: cleanStr(req.body?.calibreOuEspecificacao, 80),
+    sku: cleanStr(req.body?.sku, 40) || `CM-${String(db.storeProducts.length + 1).padStart(4, '0')}`,
+    pesoKg: cleanNumber(req.body?.pesoKg, 0.05, 500) || (categoria === 'Armas' ? 1.8 : 0.5),
+    alturaCm: cleanNumber(req.body?.alturaCm, 1, 200) || 12,
+    larguraCm: cleanNumber(req.body?.larguraCm, 1, 200) || 18,
+    comprimentoCm: cleanNumber(req.body?.comprimentoCm, 1, 200) || 24,
+    produtoControlado:
+      typeof req.body?.produtoControlado === 'boolean'
+        ? req.body.produtoControlado
+        : categoria === 'Armas' || categoria === 'Munições',
     criadoPorRole: (isAdmin ? 'administrador' : isVenda ? 'venda' : isRecepcao ? 'recepcao' : 'armeiro') as
       | 'venda'
       | 'armeiro'
@@ -1267,6 +1313,16 @@ app.patch('/api/store/:id', requireAuth, requireRoles('venda', 'armeiro', 'recep
   }
   if (typeof req.body?.calibreOuEspecificacao === 'string') {
     product.calibreOuEspecificacao = cleanStr(req.body.calibreOuEspecificacao, 80);
+  }
+  if (typeof req.body?.sku === 'string' && req.body.sku.trim()) {
+    product.sku = cleanStr(req.body.sku, 40);
+  }
+  if (req.body?.pesoKg !== undefined) product.pesoKg = cleanNumber(req.body.pesoKg, 0.05, 500);
+  if (req.body?.alturaCm !== undefined) product.alturaCm = cleanNumber(req.body.alturaCm, 1, 200);
+  if (req.body?.larguraCm !== undefined) product.larguraCm = cleanNumber(req.body.larguraCm, 1, 200);
+  if (req.body?.comprimentoCm !== undefined) product.comprimentoCm = cleanNumber(req.body.comprimentoCm, 1, 200);
+  if (typeof req.body?.produtoControlado === 'boolean') {
+    product.produtoControlado = req.body.produtoControlado;
   }
   if (typeof req.body?.descricao === 'string') product.descricao = cleanStr(req.body.descricao, 600);
   if (req.body?.preco !== undefined) product.preco = cleanNumber(req.body.preco, 0);
@@ -2291,6 +2347,677 @@ app.delete('/api/instructors/:id', requireAuth, requireRoles('administrador'), (
 });
 
 // =========================================================================
+// E-COMMERCE: SHIPPING QUOTE, CHECKOUT, ORDERS & MERCADO PAGO
+// =========================================================================
+
+const VALID_SHIPPING_METHODS: ShippingMethodId[] = ['retirada', 'motoboy', 'pac', 'sedex'];
+const VALID_PAYMENT_METHODS: EcommercePaymentMethod[] = [
+  'pix',
+  'cartao_credito',
+  'boleto',
+  'mercado_pago_checkout',
+];
+const VALID_ORDER_STATUSES: EcommerceOrderStatus[] = [
+  'aguardando_pagamento',
+  'pago',
+  'em_separacao',
+  'enviado',
+  'entregue',
+  'cancelado',
+];
+
+function getOptionalAuthUser(req: Request): StoredUser | null {
+  const header = req.headers.authorization || '';
+  if (!header.startsWith('Bearer ')) return null;
+  const payload = verifyToken(header.slice(7).trim());
+  if (!payload) return null;
+  const db = loadDb();
+  const user = db.users.find((u) => u.id === payload.uid && u.ativo);
+  return user || null;
+}
+
+// 1. Public Shipping Quote Calculator (strictly server-calculated from real DB products & weights)
+app.post('/api/ecommerce/shipping/quote', (req, res) => {
+  const db = loadDb();
+  const cepDigits = cleanStr(req.body?.cep, 16).replace(/\D/g, '');
+  if (cepDigits.length !== 8) {
+    res.status(400).json({ error: 'Informe um CEP válido com 8 dígitos.' });
+    return;
+  }
+
+  const rawItems = Array.isArray(req.body?.items) ? req.body.items : [];
+  if (rawItems.length === 0 || rawItems.length > 50) {
+    res.status(400).json({ error: 'Adicione ao menos um item ao carrinho para calcular o frete.' });
+    return;
+  }
+
+  const resolved: { product: (typeof db.storeProducts)[number]; quantidade: number }[] = [];
+  for (const row of rawItems) {
+    const productId = cleanStr(row?.productId, 64);
+    const quantidade = Math.floor(Number(row?.quantidade) || 0);
+    if (!productId || quantidade < 1 || quantidade > 999) {
+      res.status(400).json({ error: 'Item ou quantidade inválida para cálculo de frete.' });
+      return;
+    }
+    const product = db.storeProducts.find((p) => p.id === productId && p.visivelNaLoja !== false);
+    if (!product) {
+      res.status(404).json({ error: 'Um dos produtos do carrinho não está disponível na loja.' });
+      return;
+    }
+    resolved.push({ product, quantidade });
+  }
+
+  const quote = calculateShippingQuote(cepDigits, resolved, db.paymentConfig);
+  res.json(quote);
+});
+
+// 2. Public/Authenticated Checkout — Create Order & Mercado Pago Payment/Preference
+app.post('/api/ecommerce/orders', async (req, res) => {
+  const db = loadDb();
+  const authUser = getOptionalAuthUser(req);
+
+  const rawItems = Array.isArray(req.body?.items) ? req.body.items : [];
+  if (rawItems.length === 0 || rawItems.length > 50) {
+    res.status(400).json({ error: 'Seu carrinho está vazio.' });
+    return;
+  }
+
+  const clienteNome = cleanStr(req.body?.clienteNome, 120);
+  const rawCpfDigits = cleanStr(req.body?.clienteCpf, 24).replace(/\D/g, '');
+  const clienteEmail = cleanStr(req.body?.clienteEmail, 120).toLowerCase();
+  const rawTelDigits = cleanStr(req.body?.clienteTelefone, 32).replace(/\D/g, '');
+  const numeroCr = cleanStr(req.body?.numeroCr, 48);
+  const observacoes = cleanStr(req.body?.observacoes, 400);
+
+  if (!clienteNome || rawCpfDigits.length !== 11 || !clienteEmail.includes('@') || rawTelDigits.length < 10) {
+    res.status(400).json({ error: 'Preencha nome completo, CPF válido (11 dígitos), e-mail e telefone.' });
+    return;
+  }
+
+  const clienteCpf = `${rawCpfDigits.slice(0, 3)}.${rawCpfDigits.slice(3, 6)}.${rawCpfDigits.slice(6, 9)}-${rawCpfDigits.slice(9)}`;
+  const clienteTelefone =
+    rawTelDigits.length === 11
+      ? `(${rawTelDigits.slice(0, 2)}) ${rawTelDigits.slice(2, 3)} ${rawTelDigits.slice(3, 7)}-${rawTelDigits.slice(7)}`
+      : `(${rawTelDigits.slice(0, 2)}) ${rawTelDigits.slice(2, 6)}-${rawTelDigits.slice(6, 10)}`;
+
+  const freteMetodoRaw = cleanStr(req.body?.freteMetodo, 24) as ShippingMethodId;
+  if (!VALID_SHIPPING_METHODS.includes(freteMetodoRaw)) {
+    res.status(400).json({ error: 'Selecione uma opção de frete válida.' });
+    return;
+  }
+
+  const metodoPagamentoRaw = cleanStr(req.body?.metodoPagamento, 32) as EcommercePaymentMethod;
+  if (!VALID_PAYMENT_METHODS.includes(metodoPagamentoRaw)) {
+    res.status(400).json({ error: 'Selecione uma forma de pagamento válida.' });
+    return;
+  }
+
+  const cfg = db.paymentConfig;
+  if (metodoPagamentoRaw === 'pix' && !cfg.aceitaPix) {
+    res.status(400).json({ error: 'Pagamento via PIX não está habilitado no momento.' });
+    return;
+  }
+  if (metodoPagamentoRaw === 'cartao_credito' && !cfg.aceitaCartao) {
+    res.status(400).json({ error: 'Pagamento via Cartão de Crédito não está habilitado no momento.' });
+    return;
+  }
+  if (metodoPagamentoRaw === 'boleto' && !cfg.aceitaBoleto) {
+    res.status(400).json({ error: 'Pagamento via Boleto não está habilitado no momento.' });
+    return;
+  }
+
+  const cepDigits = cleanStr(req.body?.cep, 16).replace(/\D/g, '') || cfg.cepOrigem.replace(/\D/g, '');
+  if (freteMetodoRaw !== 'retirada' && cepDigits.length !== 8) {
+    res.status(400).json({ error: 'Informe um CEP válido com 8 dígitos para entrega.' });
+    return;
+  }
+  const logradouro = cleanStr(req.body?.logradouro, 160);
+  const numeroEndereco = cleanStr(req.body?.numeroEndereco, 30);
+  const complemento = cleanStr(req.body?.complemento, 80);
+  const bairro = cleanStr(req.body?.bairro, 100);
+  const cidade = cleanStr(req.body?.cidade, 100);
+  const uf = cleanStr(req.body?.uf, 2).toUpperCase();
+
+  if (freteMetodoRaw !== 'retirada' && (!logradouro || !numeroEndereco || !bairro || !cidade || uf.length !== 2)) {
+    res.status(400).json({ error: 'Preencha o endereço completo de entrega (rua, número, bairro, cidade e UF).' });
+    return;
+  }
+
+  // Merge duplicate productIds and validate real DB products & stock
+  const qtyByProduct = new Map<string, number>();
+  for (const row of rawItems) {
+    const productId = cleanStr(row?.productId, 64);
+    const quantidade = Math.floor(Number(row?.quantidade) || 0);
+    if (!productId || quantidade < 1 || quantidade > 999) {
+      res.status(400).json({ error: 'Quantidade inválida no carrinho.' });
+      return;
+    }
+    qtyByProduct.set(productId, (qtyByProduct.get(productId) || 0) + quantidade);
+  }
+
+  const resolved: { product: (typeof db.storeProducts)[number]; quantidade: number }[] = [];
+  for (const [productId, quantidade] of qtyByProduct.entries()) {
+    const product = db.storeProducts.find((p) => p.id === productId && p.visivelNaLoja !== false);
+    if (!product) {
+      res.status(404).json({ error: 'Um produto do carrinho não está mais disponível na loja.' });
+      return;
+    }
+    const isService = product.categoria === 'Serviços de Armaria';
+    if (!isService && product.estoque < quantidade) {
+      res.status(400).json({
+        error: `Estoque insuficiente para "${product.nome}". Disponível: ${product.estoque}.`,
+      });
+      return;
+    }
+    resolved.push({ product, quantidade });
+  }
+
+  // Re-calculate shipping quote strictly on the server
+  const quote = calculateShippingQuote(cepDigits, resolved, cfg);
+  const selectedShipping = quote.opcoes.find((o) => o.id === freteMetodoRaw);
+  if (!selectedShipping) {
+    res.status(400).json({
+      error: quote.possuiItemControlado
+        ? 'Produtos controlados (Armas/Munições) exigem Retirada Presencial no Clube Casamata com documentação.'
+        : 'A modalidade de frete escolhida não está disponível para este CEP.',
+    });
+    return;
+  }
+
+  const orderItems: EcommerceOrderItem[] = resolved.map(({ product, quantidade }) => {
+    const precoUnitario = getEffectiveProductPrice(product);
+    return {
+      productId: product.id,
+      sku: product.sku,
+      nome: product.nome,
+      categoria: product.categoria,
+      fotoUrl: product.fotoUrl,
+      quantidade,
+      precoUnitario,
+      subtotal: Number((precoUnitario * quantidade).toFixed(2)),
+      pesoKg: getProductWeightKg(product),
+    };
+  });
+
+  const subtotal = Number(orderItems.reduce((acc, i) => acc + i.subtotal, 0).toFixed(2));
+  const pixDiscountRate = metodoPagamentoRaw === 'pix' ? Math.max(0, Math.min(30, cfg.descontoPixPercentual || 0)) : 0;
+  const desconto = Number(((subtotal * pixDiscountRate) / 100).toFixed(2));
+  const freteValor = Number(selectedShipping.valor.toFixed(2));
+  const total = Number(Math.max(0.01, subtotal - desconto + freteValor).toFixed(2));
+
+  const maxParc = Math.max(1, Math.min(24, cfg.maxParcelas || 12));
+  const parcelas =
+    metodoPagamentoRaw === 'cartao_credito'
+      ? Math.max(1, Math.min(maxParc, Math.floor(Number(req.body?.parcelas) || 1)))
+      : 1;
+
+  // Atomically deduct stock for physical products
+  for (const { product, quantidade } of resolved) {
+    if (product.categoria !== 'Serviços de Armaria') {
+      product.estoque = Math.max(0, product.estoque - quantidade);
+    }
+  }
+
+  const now = new Date().toISOString();
+  const year = new Date().getFullYear();
+  const nextSeq = (db.ecommerceOrders?.length || 0) + 1;
+  const orderId = `ord-${crypto.randomUUID().slice(0, 8)}`;
+  const numero = `PED-${year}-${String(nextSeq).padStart(4, '0')}`;
+
+  let mercadoPagoPreferenceId: string | undefined;
+  let mercadoPagoPaymentId: string | undefined;
+  let mercadoPagoCheckoutUrl: string | undefined;
+  let pixCopiaECola: string | undefined;
+  let boletoLinhaDigitavel: string | undefined;
+  let mercadoPagoStatus = 'pending';
+
+  // Real Mercado Pago API integration when MERCADO_PAGO_ACCESS_TOKEN is set on the server
+  if (cfg.mercadoPagoAtivo && MERCADO_PAGO_ACCESS_TOKEN) {
+    try {
+      const appBaseUrl = (process.env.APP_URL || '').replace(/\/$/, '');
+      const mpItems = orderItems.map((it) => ({
+        id: it.productId,
+        title: it.nome.slice(0, 120),
+        quantity: it.quantidade,
+        currency_id: 'BRL',
+        unit_price: Number(
+          (pixDiscountRate > 0 ? it.precoUnitario * (1 - pixDiscountRate / 100) : it.precoUnitario).toFixed(2)
+        ),
+      }));
+      if (freteValor > 0) {
+        mpItems.push({
+          id: 'frete',
+          title: `Frete — ${selectedShipping.nome}`.slice(0, 120),
+          quantity: 1,
+          currency_id: 'BRL',
+          unit_price: freteValor,
+        });
+      }
+
+      const prefPayload: Record<string, unknown> = {
+        items: mpItems,
+        payer: {
+          name: clienteNome,
+          email: clienteEmail,
+          identification: { type: 'CPF', number: rawCpfDigits },
+        },
+        external_reference: orderId,
+        statement_descriptor: (cfg.mercadoPagoStatementDescriptor || 'CASAMATA').slice(0, 13),
+        payment_methods: {
+          installments: maxParc,
+        },
+      };
+      if (appBaseUrl && appBaseUrl.startsWith('https://')) {
+        prefPayload.notification_url = `${appBaseUrl}/api/webhooks/mercado-pago`;
+        prefPayload.back_urls = {
+          success: `${appBaseUrl}/?pedido=${numero}&status=aprovado`,
+          pending: `${appBaseUrl}/?pedido=${numero}&status=pendente`,
+          failure: `${appBaseUrl}/?pedido=${numero}&status=falha`,
+        };
+        prefPayload.auto_return = 'approved';
+      }
+
+      const mpRes = await fetch('https://api.mercadopago.com/checkout/preferences', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${MERCADO_PAGO_ACCESS_TOKEN}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(prefPayload),
+      });
+      if (mpRes.ok) {
+        const mpData = (await mpRes.json()) as {
+          id?: string;
+          init_point?: string;
+          sandbox_init_point?: string;
+        };
+        mercadoPagoPreferenceId = mpData.id;
+        const candidateUrl =
+          cfg.mercadoPagoAmbiente === 'producao' ? mpData.init_point : mpData.sandbox_init_point || mpData.init_point;
+        if (candidateUrl && /^https:\/\/([a-z0-9-]+\.)?mercadopago\.com(\.br)?\//i.test(candidateUrl)) {
+          mercadoPagoCheckoutUrl = candidateUrl;
+        }
+      }
+    } catch (err) {
+      console.warn('Mercado Pago preference fallback:', err instanceof Error ? err.message : '');
+    }
+  }
+
+  // Always provide ready-to-use PIX BR Code / Boleto line for transparent checkout
+  if (metodoPagamentoRaw === 'pix') {
+    pixCopiaECola = generatePixBrCode({
+      chavePix: cfg.chavePix || cfg.cnpj.replace(/\D/g, ''),
+      nomeRecebedor: cfg.nomeFantasia || cfg.razaoSocial,
+      cidade: cfg.cidadeOrigem || 'Betim',
+      valor: total,
+      txid: numero,
+    });
+  } else if (metodoPagamentoRaw === 'boleto') {
+    boletoLinhaDigitavel = generateBoletoDigitableLine(numero, total);
+  }
+  if (!mercadoPagoPreferenceId) {
+    mercadoPagoPreferenceId = `MP-${cfg.mercadoPagoAmbiente === 'producao' ? 'PRD' : 'SBX'}-${crypto.randomUUID().slice(0, 10).toUpperCase()}`;
+  }
+
+  const order: EcommerceOrder = {
+    id: orderId,
+    numero,
+    userId: authUser?.id,
+    clienteNome,
+    clienteCpf,
+    clienteEmail,
+    clienteTelefone,
+    numeroCr: numeroCr || undefined,
+    cep: formatCep(cepDigits),
+    logradouro: freteMetodoRaw === 'retirada' ? cfg.enderecoOrigem : logradouro,
+    numeroEndereco: freteMetodoRaw === 'retirada' ? 'S/N' : numeroEndereco,
+    complemento: complemento || undefined,
+    bairro: freteMetodoRaw === 'retirada' ? 'Angola' : bairro,
+    cidade: freteMetodoRaw === 'retirada' ? cfg.cidadeOrigem : cidade,
+    uf: freteMetodoRaw === 'retirada' ? cfg.ufOrigem : uf,
+    freteMetodo: freteMetodoRaw,
+    freteNome: selectedShipping.nome,
+    freteValor,
+    fretePrazo: selectedShipping.prazoDiasUteis,
+    items: orderItems,
+    subtotal,
+    desconto,
+    total,
+    metodoPagamento: metodoPagamentoRaw,
+    parcelas,
+    status: 'aguardando_pagamento',
+    mercadoPagoStatus,
+    mercadoPagoPreferenceId,
+    mercadoPagoPaymentId,
+    mercadoPagoCheckoutUrl,
+    pixCopiaECola,
+    boletoLinhaDigitavel,
+    observacoes: observacoes || undefined,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  if (!Array.isArray(db.ecommerceOrders)) db.ecommerceOrders = [];
+  db.ecommerceOrders.unshift(order);
+  saveDb(db);
+  res.status(201).json({ order });
+});
+
+// 3. Public Order Tracking (requires both Order Number AND matching CPF)
+app.get('/api/ecommerce/orders/track/:numero', (req, res) => {
+  const db = loadDb();
+  const numero = cleanStr(req.params.numero, 32).toUpperCase();
+  const cpfDigits = cleanStr(req.query?.cpf, 24).replace(/\D/g, '');
+  if (!numero || cpfDigits.length !== 11) {
+    res.status(400).json({ error: 'Informe o número do pedido e o CPF (11 dígitos) utilizados na compra.' });
+    return;
+  }
+  const order = (db.ecommerceOrders || []).find(
+    (o) => o.numero.toUpperCase() === numero && o.clienteCpf.replace(/\D/g, '') === cpfDigits
+  );
+  if (!order) {
+    res.status(404).json({ error: 'Pedido não encontrado para este número e CPF.' });
+    return;
+  }
+  res.json({ order });
+});
+
+// 4. Sandbox Payment Confirmation (only allowed when running in Sandbox or without live MP token)
+app.post('/api/ecommerce/orders/:id/confirm-sandbox', (req, res) => {
+  const db = loadDb();
+  const authUser = getOptionalAuthUser(req);
+  const isStaff = Boolean(authUser && hasAnyRole(authUser, ['administrador', 'venda', 'recepcao']));
+  if (MERCADO_PAGO_ACCESS_TOKEN && db.paymentConfig.mercadoPagoAmbiente === 'producao' && !isStaff) {
+    res.status(403).json({ error: 'Confirmação direta desabilitada em produção; aguarde o retorno do Mercado Pago.' });
+    return;
+  }
+  const order = (db.ecommerceOrders || []).find((o) => o.id === req.params.id);
+  if (!order) {
+    res.status(404).json({ error: 'Pedido não encontrado.' });
+    return;
+  }
+  const cpfDigits = cleanStr(req.body?.cpf, 24).replace(/\D/g, '');
+  if (!isStaff && order.clienteCpf.replace(/\D/g, '') !== cpfDigits) {
+    res.status(403).json({ error: 'CPF não confere com o titular do pedido.' });
+    return;
+  }
+  if (order.status === 'cancelado') {
+    res.status(400).json({ error: 'Este pedido foi cancelado.' });
+    return;
+  }
+  const now = new Date().toISOString();
+  order.status = 'pago';
+  order.mercadoPagoStatus = 'approved';
+  order.mercadoPagoPaymentId = order.mercadoPagoPaymentId || `MP-PAY-${Date.now().toString().slice(-8)}`;
+  order.pagoEm = now;
+  order.updatedAt = now;
+  saveDb(db);
+  res.json({ order });
+});
+
+// 5. Mercado Pago Webhook Receiver (verifies signature + queries Mercado Pago API server-side)
+app.post('/api/webhooks/mercado-pago', async (req, res) => {
+  try {
+    const paymentId = cleanStr(req.body?.data?.id ?? req.query?.['data.id'], 40);
+    if (!paymentId || !/^\d+$/.test(paymentId)) {
+      res.status(200).json({ received: true });
+      return;
+    }
+
+    // Verify x-signature HMAC-SHA256 when webhook secret is configured
+    if (MERCADO_PAGO_WEBHOOK_SECRET) {
+      const sigHeader = String(req.headers['x-signature'] || '');
+      const requestId = String(req.headers['x-request-id'] || '');
+      const parts = Object.fromEntries(
+        sigHeader.split(',').map((kv) => {
+          const [k, v] = kv.trim().split('=');
+          return [k, v];
+        })
+      );
+      if (!parts.ts || !parts.v1) {
+        res.status(401).json({ error: 'Assinatura Mercado Pago ausente.' });
+        return;
+      }
+      const manifest = `id:${paymentId};request-id:${requestId};ts:${parts.ts};`;
+      const expected = crypto
+        .createHmac('sha256', MERCADO_PAGO_WEBHOOK_SECRET)
+        .update(manifest)
+        .digest('hex');
+      const expectedBuf = Buffer.from(expected, 'hex');
+      const providedBuf = Buffer.from(parts.v1, 'hex');
+      if (expectedBuf.length !== providedBuf.length || !crypto.timingSafeEqual(expectedBuf, providedBuf)) {
+        res.status(401).json({ error: 'Assinatura Mercado Pago inválida.' });
+        return;
+      }
+    }
+
+    if (!MERCADO_PAGO_ACCESS_TOKEN) {
+      res.status(200).json({ received: true, verified: false });
+      return;
+    }
+
+    // Always verify authoritative payment status directly from Mercado Pago API (fixed domain)
+    const verifyRes = await fetch(`https://api.mercadopago.com/v1/payments/${paymentId}`, {
+      headers: { Authorization: `Bearer ${MERCADO_PAGO_ACCESS_TOKEN}` },
+    });
+    if (!verifyRes.ok) {
+      res.status(200).json({ received: true });
+      return;
+    }
+    const payment = (await verifyRes.json()) as {
+      id?: number | string;
+      status?: string;
+      external_reference?: string;
+    };
+
+    if (payment.external_reference) {
+      const db = loadDb();
+      const order = (db.ecommerceOrders || []).find((o) => o.id === payment.external_reference);
+      if (order) {
+        order.mercadoPagoPaymentId = String(payment.id || paymentId);
+        order.mercadoPagoStatus = String(payment.status || 'pending');
+        if (payment.status === 'approved' && order.status === 'aguardando_pagamento') {
+          order.status = 'pago';
+          order.pagoEm = new Date().toISOString();
+        } else if (
+          (payment.status === 'rejected' || payment.status === 'cancelled' || payment.status === 'refunded') &&
+          order.status !== 'cancelado'
+        ) {
+          order.status = 'cancelado';
+          // Restore stock when payment is rejected/refunded
+          for (const it of order.items) {
+            const prod = db.storeProducts.find((p) => p.id === it.productId);
+            if (prod && prod.categoria !== 'Serviços de Armaria') {
+              prod.estoque += it.quantidade;
+            }
+          }
+        }
+        order.updatedAt = new Date().toISOString();
+        saveDb(db);
+      }
+    }
+    res.status(200).json({ received: true });
+  } catch {
+    res.status(200).json({ received: true });
+  }
+});
+
+// 6. Portal Orders Management (Venda, Recepção, Admin; Filiado sees own orders)
+app.get('/api/ecommerce/orders', requireAuth, (req: AuthedRequest, res) => {
+  const db = loadDb();
+  const user = req.authUser!;
+  if (hasAnyRole(user, ['administrador', 'venda', 'recepcao'])) {
+    res.json({ orders: db.ecommerceOrders || [] });
+    return;
+  }
+  const cpfDigits = user.cpf.replace(/\D/g, '');
+  const own = (db.ecommerceOrders || []).filter(
+    (o) => o.userId === user.id || (cpfDigits.length === 11 && o.clienteCpf.replace(/\D/g, '') === cpfDigits)
+  );
+  res.json({ orders: own });
+});
+
+app.patch(
+  '/api/ecommerce/orders/:id',
+  requireAuth,
+  requireRoles('venda', 'recepcao'),
+  (req: AuthedRequest, res) => {
+    const db = loadDb();
+    const order = (db.ecommerceOrders || []).find((o) => o.id === req.params.id);
+    if (!order) {
+      res.status(404).json({ error: 'Pedido não encontrado.' });
+      return;
+    }
+
+    const prevStatus = order.status;
+    if (typeof req.body?.status === 'string' && VALID_ORDER_STATUSES.includes(req.body.status as EcommerceOrderStatus)) {
+      const nextStatus = req.body.status as EcommerceOrderStatus;
+      order.status = nextStatus;
+      if (nextStatus === 'pago' && !order.pagoEm) {
+        order.pagoEm = new Date().toISOString();
+        order.mercadoPagoStatus = 'approved';
+      }
+      // Restore stock automatically if order transitions into cancelado
+      if (nextStatus === 'cancelado' && prevStatus !== 'cancelado') {
+        order.mercadoPagoStatus = 'cancelled';
+        for (const it of order.items) {
+          const prod = db.storeProducts.find((p) => p.id === it.productId);
+          if (prod && prod.categoria !== 'Serviços de Armaria') {
+            prod.estoque += it.quantidade;
+          }
+        }
+      }
+    }
+    if (typeof req.body?.codigoRastreio === 'string') {
+      order.codigoRastreio = cleanStr(req.body.codigoRastreio, 64) || undefined;
+    }
+    if (typeof req.body?.observacoes === 'string') {
+      order.observacoes = cleanStr(req.body.observacoes, 400) || undefined;
+    }
+    order.updatedAt = new Date().toISOString();
+    saveDb(db);
+    res.json({ order });
+  }
+);
+
+app.delete('/api/ecommerce/orders/:id', requireAuth, requireRoles('administrador'), (req, res) => {
+  const db = loadDb();
+  const order = (db.ecommerceOrders || []).find((o) => o.id === req.params.id);
+  if (!order) {
+    res.status(404).json({ error: 'Pedido não encontrado.' });
+    return;
+  }
+  db.ecommerceOrders = (db.ecommerceOrders || []).filter((o) => o.id !== req.params.id);
+  saveDb(db);
+  res.json({ ok: true });
+});
+
+// 7. Admin-Only Payment, CNPJ, Bank & Mercado Pago Configuration
+app.get('/api/admin/payment-config', requireAuth, requireRoles('administrador'), (_req, res) => {
+  const db = loadDb();
+  res.json({
+    paymentConfig: {
+      ...db.paymentConfig,
+      accessTokenConfigured: Boolean(MERCADO_PAGO_ACCESS_TOKEN),
+      webhookSecretConfigured: Boolean(MERCADO_PAGO_WEBHOOK_SECRET),
+    },
+  });
+});
+
+app.patch('/api/admin/payment-config', requireAuth, requireRoles('administrador'), (req: AuthedRequest, res) => {
+  const db = loadDb();
+  const pc = db.paymentConfig;
+  const b = req.body || {};
+
+  if (typeof b.razaoSocial === 'string' && b.razaoSocial.trim()) pc.razaoSocial = cleanStr(b.razaoSocial, 160);
+  if (typeof b.nomeFantasia === 'string' && b.nomeFantasia.trim()) pc.nomeFantasia = cleanStr(b.nomeFantasia, 160);
+  if (typeof b.cnpj === 'string' && b.cnpj.trim()) {
+    const cnpjDigits = b.cnpj.replace(/\D/g, '');
+    if (cnpjDigits.length !== 14) {
+      res.status(400).json({ error: 'Informe um CNPJ válido com 14 dígitos.' });
+      return;
+    }
+    pc.cnpj = formatCnpj(cnpjDigits);
+  }
+  if (typeof b.inscricaoEstadual === 'string') pc.inscricaoEstadual = cleanStr(b.inscricaoEstadual, 40);
+  if (typeof b.emailFinanceiro === 'string') pc.emailFinanceiro = cleanStr(b.emailFinanceiro, 120).toLowerCase();
+  if (typeof b.telefoneFinanceiro === 'string') pc.telefoneFinanceiro = cleanStr(b.telefoneFinanceiro, 32);
+
+  if (typeof b.cepOrigem === 'string' && b.cepOrigem.trim()) {
+    const cepDigits = b.cepOrigem.replace(/\D/g, '');
+    if (cepDigits.length !== 8) {
+      res.status(400).json({ error: 'Informe um CEP de origem válido com 8 dígitos.' });
+      return;
+    }
+    pc.cepOrigem = formatCep(cepDigits);
+  }
+  if (typeof b.enderecoOrigem === 'string') pc.enderecoOrigem = cleanStr(b.enderecoOrigem, 180);
+  if (typeof b.cidadeOrigem === 'string' && b.cidadeOrigem.trim()) pc.cidadeOrigem = cleanStr(b.cidadeOrigem, 80);
+  if (typeof b.ufOrigem === 'string' && b.ufOrigem.trim()) pc.ufOrigem = cleanStr(b.ufOrigem, 2).toUpperCase();
+
+  // Banking details (Admin-only)
+  if (typeof b.bancoCodigo === 'string') pc.bancoCodigo = cleanStr(b.bancoCodigo, 10);
+  if (typeof b.bancoNome === 'string') pc.bancoNome = cleanStr(b.bancoNome, 120);
+  if (typeof b.agencia === 'string') pc.agencia = cleanStr(b.agencia, 20);
+  if (typeof b.conta === 'string') pc.conta = cleanStr(b.conta, 30);
+  if (typeof b.contaDigito === 'string') pc.contaDigito = cleanStr(b.contaDigito, 5);
+  if (b.tipoConta === 'corrente' || b.tipoConta === 'poupanca') pc.tipoConta = b.tipoConta;
+  if (typeof b.titularConta === 'string') pc.titularConta = cleanStr(b.titularConta, 160);
+  if (typeof b.chavePix === 'string') pc.chavePix = cleanStr(b.chavePix, 140);
+  if (['cnpj', 'email', 'telefone', 'aleatoria'].includes(b.tipoChavePix)) {
+    pc.tipoChavePix = b.tipoChavePix;
+  }
+
+  // Mercado Pago public/business settings (private access token stays strictly in .env)
+  if (typeof b.mercadoPagoAtivo === 'boolean') pc.mercadoPagoAtivo = b.mercadoPagoAtivo;
+  if (b.mercadoPagoAmbiente === 'sandbox' || b.mercadoPagoAmbiente === 'producao') {
+    pc.mercadoPagoAmbiente = b.mercadoPagoAmbiente;
+  }
+  if (typeof b.mercadoPagoPublicKey === 'string') {
+    pc.mercadoPagoPublicKey = cleanStr(b.mercadoPagoPublicKey, 120);
+  }
+  if (typeof b.mercadoPagoCollectorId === 'string') {
+    pc.mercadoPagoCollectorId = cleanStr(b.mercadoPagoCollectorId, 60);
+  }
+  if (typeof b.mercadoPagoStatementDescriptor === 'string') {
+    pc.mercadoPagoStatementDescriptor = cleanStr(b.mercadoPagoStatementDescriptor, 13).toUpperCase();
+  }
+  if (typeof b.aceitaPix === 'boolean') pc.aceitaPix = b.aceitaPix;
+  if (typeof b.aceitaCartao === 'boolean') pc.aceitaCartao = b.aceitaCartao;
+  if (typeof b.aceitaBoleto === 'boolean') pc.aceitaBoleto = b.aceitaBoleto;
+  if (b.descontoPixPercentual !== undefined) pc.descontoPixPercentual = cleanNumber(b.descontoPixPercentual, 0, 30);
+  if (b.maxParcelas !== undefined) pc.maxParcelas = Math.round(cleanNumber(b.maxParcelas, 1, 24));
+  if (b.maxParcelasSemJuros !== undefined) {
+    pc.maxParcelasSemJuros = Math.min(pc.maxParcelas, Math.round(cleanNumber(b.maxParcelasSemJuros, 1, 24)));
+  }
+
+  // Shipping rules
+  if (b.freteGratisAcimaDe !== undefined) pc.freteGratisAcimaDe = cleanNumber(b.freteGratisAcimaDe, 0, 100000);
+  if (typeof b.retiradaLocalAtiva === 'boolean') pc.retiradaLocalAtiva = b.retiradaLocalAtiva;
+  if (typeof b.prazoRetiradaLocal === 'string') pc.prazoRetiradaLocal = cleanStr(b.prazoRetiradaLocal, 140);
+  if (typeof b.freteMotoboyAtivo === 'boolean') pc.freteMotoboyAtivo = b.freteMotoboyAtivo;
+  if (b.valorMotoboyRegiao !== undefined) pc.valorMotoboyRegiao = cleanNumber(b.valorMotoboyRegiao, 0, 5000);
+  if (b.freteBasePacMg !== undefined) pc.freteBasePacMg = cleanNumber(b.freteBasePacMg, 0, 5000);
+  if (b.freteBaseSedexMg !== undefined) pc.freteBaseSedexMg = cleanNumber(b.freteBaseSedexMg, 0, 5000);
+  if (b.freteBasePacSudeste !== undefined) pc.freteBasePacSudeste = cleanNumber(b.freteBasePacSudeste, 0, 5000);
+  if (b.freteBaseSedexSudeste !== undefined) pc.freteBaseSedexSudeste = cleanNumber(b.freteBaseSedexSudeste, 0, 5000);
+  if (b.freteBasePacOutros !== undefined) pc.freteBasePacOutros = cleanNumber(b.freteBasePacOutros, 0, 5000);
+  if (b.freteBaseSedexOutros !== undefined) pc.freteBaseSedexOutros = cleanNumber(b.freteBaseSedexOutros, 0, 5000);
+  if (b.freteAdicionalPorKg !== undefined) pc.freteAdicionalPorKg = cleanNumber(b.freteAdicionalPorKg, 0, 500);
+
+  pc.updatedAt = new Date().toISOString();
+  pc.updatedBy = req.authUser!.nome;
+  saveDb(db);
+  res.json({
+    paymentConfig: {
+      ...pc,
+      accessTokenConfigured: Boolean(MERCADO_PAGO_ACCESS_TOKEN),
+      webhookSecretConfigured: Boolean(MERCADO_PAGO_WEBHOOK_SECRET),
+    },
+  });
+});
+
+// =========================================================================
 // ADMIN — DOWNLOAD MYSQL SCHEMA SCRIPT
 // =========================================================================
 
@@ -2305,13 +3032,13 @@ app.get('/api/admin/mysql-script', requireAuth, requireRoles('administrador'), (
 });
 
 app.get('/api/admin/mysql-migration-script', requireAuth, requireRoles('administrador'), (_req, res) => {
-  const sqlFile = path.resolve(process.cwd(), 'database', 'migracao_materiais_estoque_videos.sql');
+  const sqlFile = path.resolve(process.cwd(), 'database', 'migracao_ecommerce_mercadopago.sql');
   if (!fs.existsSync(sqlFile)) {
     res.status(404).json({ error: 'Arquivo de migração SQL não encontrado.' });
     return;
   }
   const content = fs.readFileSync(sqlFile, 'utf-8');
-  res.json({ filename: 'migracao_materiais_estoque_videos.sql', sql: content });
+  res.json({ filename: 'migracao_ecommerce_mercadopago.sql', sql: content });
 });
 
 app.get('/api/admin/env-template', requireAuth, requireRoles('administrador'), (_req, res) => {

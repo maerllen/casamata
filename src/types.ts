@@ -195,6 +195,12 @@ export interface StoreProduct {
   destaque?: boolean;
   visivelNaLoja?: boolean; // true (padrão) = aparece na Loja Virtual; false = uso interno na Armaria
   calibreOuEspecificacao?: string;
+  sku?: string;
+  pesoKg?: number;
+  alturaCm?: number;
+  larguraCm?: number;
+  comprimentoCm?: number;
+  produtoControlado?: boolean;
   criadoPorRole: 'venda' | 'armeiro' | 'recepcao' | 'administrador';
   createdAt: string;
 }
@@ -421,3 +427,177 @@ export interface NewsletterSubscriber {
   email: string;
   createdAt: string;
 }
+
+// =========================================================================
+// E-COMMERCE, FRETE & PAGAMENTO (MERCADO PAGO)
+// =========================================================================
+
+export interface PaymentConfig {
+  // Dados Fiscais / Empresa
+  razaoSocial: string;
+  nomeFantasia: string;
+  cnpj: string;
+  inscricaoEstadual: string;
+  emailFinanceiro: string;
+  telefoneFinanceiro: string;
+  // Origem para cálculo de frete
+  cepOrigem: string;
+  enderecoOrigem: string;
+  cidadeOrigem: string;
+  ufOrigem: string;
+  // Dados Bancários (exclusivo Administrador)
+  bancoCodigo: string;
+  bancoNome: string;
+  agencia: string;
+  conta: string;
+  contaDigito: string;
+  tipoConta: 'corrente' | 'poupanca';
+  titularConta: string;
+  chavePix: string;
+  tipoChavePix: 'cnpj' | 'email' | 'telefone' | 'aleatoria';
+  // Integração Mercado Pago (chaves privadas ficam em .env no servidor)
+  mercadoPagoAtivo: boolean;
+  mercadoPagoAmbiente: 'sandbox' | 'producao';
+  mercadoPagoPublicKey: string;
+  mercadoPagoCollectorId: string;
+  mercadoPagoStatementDescriptor: string;
+  aceitaPix: boolean;
+  aceitaCartao: boolean;
+  aceitaBoleto: boolean;
+  descontoPixPercentual: number;
+  maxParcelas: number;
+  maxParcelasSemJuros: number;
+  // Regras de Frete
+  freteGratisAcimaDe: number;
+  retiradaLocalAtiva: boolean;
+  prazoRetiradaLocal: string;
+  freteMotoboyAtivo: boolean;
+  valorMotoboyRegiao: number;
+  freteBasePacMg: number;
+  freteBaseSedexMg: number;
+  freteBasePacSudeste: number;
+  freteBaseSedexSudeste: number;
+  freteBasePacOutros: number;
+  freteBaseSedexOutros: number;
+  freteAdicionalPorKg: number;
+  updatedAt: string;
+  updatedBy?: string;
+  // Somente leitura calculado pelo servidor
+  accessTokenConfigured?: boolean;
+  webhookSecretConfigured?: boolean;
+}
+
+export interface PublicEcommerceConfig {
+  razaoSocial: string;
+  nomeFantasia: string;
+  cnpj: string;
+  cepOrigem: string;
+  cidadeOrigem: string;
+  ufOrigem: string;
+  mercadoPagoAtivo: boolean;
+  mercadoPagoAmbiente: 'sandbox' | 'producao';
+  mercadoPagoPublicKey: string;
+  aceitaPix: boolean;
+  aceitaCartao: boolean;
+  aceitaBoleto: boolean;
+  descontoPixPercentual: number;
+  maxParcelas: number;
+  maxParcelasSemJuros: number;
+  freteGratisAcimaDe: number;
+  retiradaLocalAtiva: boolean;
+  prazoRetiradaLocal: string;
+  freteMotoboyAtivo: boolean;
+  valorMotoboyRegiao: number;
+  accessTokenConfigured: boolean;
+}
+
+export type ShippingMethodId = 'retirada' | 'motoboy' | 'pac' | 'sedex';
+
+export interface ShippingOption {
+  id: ShippingMethodId;
+  nome: string;
+  transportadora: string;
+  valor: number;
+  prazoDiasUteis: string;
+  observacao?: string;
+  gratis?: boolean;
+}
+
+export interface ShippingQuoteResponse {
+  cepDestino: string;
+  regiao: string;
+  ufEstimada: string;
+  pesoTotalKg: number;
+  subtotal: number;
+  freteGratisAtingido: boolean;
+  faltaParaFreteGratis: number;
+  possuiItemControlado: boolean;
+  opcoes: ShippingOption[];
+}
+
+export type EcommerceOrderStatus =
+  | 'aguardando_pagamento'
+  | 'pago'
+  | 'em_separacao'
+  | 'enviado'
+  | 'entregue'
+  | 'cancelado';
+
+export type EcommercePaymentMethod =
+  | 'pix'
+  | 'cartao_credito'
+  | 'boleto'
+  | 'mercado_pago_checkout';
+
+export interface EcommerceOrderItem {
+  productId: string;
+  sku?: string;
+  nome: string;
+  categoria: StoreCategory;
+  fotoUrl: string;
+  quantidade: number;
+  precoUnitario: number;
+  subtotal: number;
+  pesoKg: number;
+}
+
+export interface EcommerceOrder {
+  id: string;
+  numero: string;
+  userId?: string;
+  clienteNome: string;
+  clienteCpf: string;
+  clienteEmail: string;
+  clienteTelefone: string;
+  numeroCr?: string;
+  cep: string;
+  logradouro: string;
+  numeroEndereco: string;
+  complemento?: string;
+  bairro: string;
+  cidade: string;
+  uf: string;
+  freteMetodo: ShippingMethodId;
+  freteNome: string;
+  freteValor: number;
+  fretePrazo: string;
+  codigoRastreio?: string;
+  items: EcommerceOrderItem[];
+  subtotal: number;
+  desconto: number;
+  total: number;
+  metodoPagamento: EcommercePaymentMethod;
+  parcelas: number;
+  status: EcommerceOrderStatus;
+  mercadoPagoStatus: string;
+  mercadoPagoPreferenceId?: string;
+  mercadoPagoPaymentId?: string;
+  mercadoPagoCheckoutUrl?: string;
+  pixCopiaECola?: string;
+  boletoLinhaDigitavel?: string;
+  observacoes?: string;
+  pagoEm?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+

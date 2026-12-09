@@ -212,6 +212,12 @@ CREATE TABLE IF NOT EXISTS `loja_produtos` (
   `estoque` INT UNSIGNED NOT NULL DEFAULT 0,
   `destaque` TINYINT(1) NOT NULL DEFAULT 0,
   `calibre_ou_especificacao` VARCHAR(120) DEFAULT NULL,
+  `sku` VARCHAR(40) DEFAULT NULL,
+  `peso_kg` DECIMAL(8,3) NOT NULL DEFAULT 0.500,
+  `altura_cm` DECIMAL(6,2) NOT NULL DEFAULT 12.00,
+  `largura_cm` DECIMAL(6,2) NOT NULL DEFAULT 18.00,
+  `comprimento_cm` DECIMAL(6,2) NOT NULL DEFAULT 24.00,
+  `produto_controlado` TINYINT(1) NOT NULL DEFAULT 0,
   `visivel_na_loja` TINYINT(1) NOT NULL DEFAULT 1 COMMENT '1 = Visível na Loja Virtual, 0 = Uso interno na Armaria',
   `criado_por_perfil` ENUM('venda', 'armeiro', 'recepcao', 'administrador') NOT NULL DEFAULT 'venda',
   `criado_em` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -499,6 +505,160 @@ CREATE TABLE IF NOT EXISTS `newsletter` (
   UNIQUE KEY `uk_newsletter_email` (`email`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- -----------------------------------------------------------------------------
+-- 11. E-COMMERCE: PAGAMENTO (MERCADO PAGO), CARRINHO, FRETE E PEDIDOS
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `configuracoes_pagamento` (
+  `id` TINYINT UNSIGNED NOT NULL DEFAULT 1,
+  `razao_social` VARCHAR(160) NOT NULL,
+  `nome_fantasia` VARCHAR(160) NOT NULL,
+  `cnpj` VARCHAR(20) NOT NULL,
+  `inscricao_estadual` VARCHAR(40) DEFAULT NULL,
+  `email_financeiro` VARCHAR(120) DEFAULT NULL,
+  `telefone_financeiro` VARCHAR(32) DEFAULT NULL,
+  `cep_origem` VARCHAR(12) NOT NULL DEFAULT '32604-225',
+  `endereco_origem` VARCHAR(180) DEFAULT NULL,
+  `cidade_origem` VARCHAR(80) NOT NULL DEFAULT 'Betim',
+  `uf_origem` CHAR(2) NOT NULL DEFAULT 'MG',
+  `banco_codigo` VARCHAR(10) DEFAULT NULL,
+  `banco_nome` VARCHAR(120) DEFAULT NULL,
+  `agencia` VARCHAR(20) DEFAULT NULL,
+  `conta` VARCHAR(30) DEFAULT NULL,
+  `conta_digito` VARCHAR(5) DEFAULT NULL,
+  `tipo_conta` ENUM('corrente', 'poupanca') NOT NULL DEFAULT 'corrente',
+  `titular_conta` VARCHAR(160) DEFAULT NULL,
+  `chave_pix` VARCHAR(140) DEFAULT NULL,
+  `tipo_chave_pix` ENUM('cnpj', 'email', 'telefone', 'aleatoria') NOT NULL DEFAULT 'cnpj',
+  `mercado_pago_ativo` TINYINT(1) NOT NULL DEFAULT 1,
+  `mercado_pago_ambiente` ENUM('sandbox', 'producao') NOT NULL DEFAULT 'sandbox',
+  `mercado_pago_public_key` VARCHAR(120) DEFAULT NULL,
+  `mercado_pago_collector_id` VARCHAR(60) DEFAULT NULL,
+  `mercado_pago_statement_descriptor` VARCHAR(20) NOT NULL DEFAULT 'CASAMATA',
+  `aceita_pix` TINYINT(1) NOT NULL DEFAULT 1,
+  `aceita_cartao` TINYINT(1) NOT NULL DEFAULT 1,
+  `aceita_boleto` TINYINT(1) NOT NULL DEFAULT 1,
+  `desconto_pix_percentual` DECIMAL(5,2) NOT NULL DEFAULT 5.00,
+  `max_parcelas` TINYINT UNSIGNED NOT NULL DEFAULT 12,
+  `max_parcelas_sem_juros` TINYINT UNSIGNED NOT NULL DEFAULT 6,
+  `frete_gratis_acima_de` DECIMAL(10,2) NOT NULL DEFAULT 499.00,
+  `retirada_local_ativa` TINYINT(1) NOT NULL DEFAULT 1,
+  `prazo_retirada_local` VARCHAR(140) DEFAULT NULL,
+  `frete_motoboy_ativo` TINYINT(1) NOT NULL DEFAULT 1,
+  `valor_motoboy_regiao` DECIMAL(10,2) NOT NULL DEFAULT 24.90,
+  `frete_base_pac_mg` DECIMAL(10,2) NOT NULL DEFAULT 21.90,
+  `frete_base_sedex_mg` DECIMAL(10,2) NOT NULL DEFAULT 34.90,
+  `frete_base_pac_sudeste` DECIMAL(10,2) NOT NULL DEFAULT 29.90,
+  `frete_base_sedex_sudeste` DECIMAL(10,2) NOT NULL DEFAULT 49.90,
+  `frete_base_pac_outros` DECIMAL(10,2) NOT NULL DEFAULT 42.90,
+  `frete_base_sedex_outros` DECIMAL(10,2) NOT NULL DEFAULT 74.90,
+  `frete_adicional_por_kg` DECIMAL(10,2) NOT NULL DEFAULT 6.50,
+  `atualizado_por` VARCHAR(120) DEFAULT NULL,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `ecommerce_carrinhos` (
+  `id` VARCHAR(40) NOT NULL,
+  `usuario_id` CHAR(36) DEFAULT NULL,
+  `sessao_token` VARCHAR(80) DEFAULT NULL,
+  `cep_calculado` VARCHAR(12) DEFAULT NULL,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_carrinho_usuario` (`usuario_id`),
+  CONSTRAINT `fk_carrinho_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `ecommerce_carrinho_itens` (
+  `id` VARCHAR(40) NOT NULL,
+  `carrinho_id` VARCHAR(40) NOT NULL,
+  `produto_id` CHAR(36) NOT NULL,
+  `quantidade` INT UNSIGNED NOT NULL DEFAULT 1,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_carrinho_produto` (`carrinho_id`, `produto_id`),
+  CONSTRAINT `fk_ci_carrinho` FOREIGN KEY (`carrinho_id`) REFERENCES `ecommerce_carrinhos` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_ci_produto` FOREIGN KEY (`produto_id`) REFERENCES `loja_produtos` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `ecommerce_pedidos` (
+  `id` VARCHAR(40) NOT NULL,
+  `numero` VARCHAR(32) NOT NULL,
+  `usuario_id` CHAR(36) DEFAULT NULL,
+  `cliente_nome` VARCHAR(120) NOT NULL,
+  `cliente_cpf` VARCHAR(20) NOT NULL,
+  `cliente_email` VARCHAR(120) NOT NULL,
+  `cliente_telefone` VARCHAR(32) NOT NULL,
+  `numero_cr` VARCHAR(48) DEFAULT NULL,
+  `cep` VARCHAR(12) NOT NULL,
+  `logradouro` VARCHAR(160) NOT NULL,
+  `numero_endereco` VARCHAR(30) NOT NULL,
+  `complemento` VARCHAR(80) DEFAULT NULL,
+  `bairro` VARCHAR(100) NOT NULL,
+  `cidade` VARCHAR(100) NOT NULL,
+  `uf` CHAR(2) NOT NULL,
+  `frete_metodo` ENUM('retirada', 'motoboy', 'pac', 'sedex') NOT NULL,
+  `frete_nome` VARCHAR(140) NOT NULL,
+  `frete_valor` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  `frete_prazo` VARCHAR(140) NOT NULL,
+  `codigo_rastreio` VARCHAR(64) DEFAULT NULL,
+  `subtotal` DECIMAL(10,2) NOT NULL,
+  `desconto` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  `total` DECIMAL(10,2) NOT NULL,
+  `metodo_pagamento` ENUM('pix', 'cartao_credito', 'boleto', 'mercado_pago_checkout') NOT NULL,
+  `parcelas` TINYINT UNSIGNED NOT NULL DEFAULT 1,
+  `status` ENUM('aguardando_pagamento', 'pago', 'em_separacao', 'enviado', 'entregue', 'cancelado') NOT NULL DEFAULT 'aguardando_pagamento',
+  `mercado_pago_status` VARCHAR(40) NOT NULL DEFAULT 'pending',
+  `mercado_pago_preference_id` VARCHAR(120) DEFAULT NULL,
+  `mercado_pago_payment_id` VARCHAR(80) DEFAULT NULL,
+  `mercado_pago_checkout_url` TEXT DEFAULT NULL,
+  `pix_copia_e_cola` TEXT DEFAULT NULL,
+  `boleto_linha_digitavel` VARCHAR(120) DEFAULT NULL,
+  `observacoes` TEXT DEFAULT NULL,
+  `pago_em` DATETIME DEFAULT NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_pedidos_numero` (`numero`),
+  KEY `idx_pedidos_status` (`status`),
+  KEY `idx_pedidos_cpf` (`cliente_cpf`),
+  KEY `idx_pedidos_usuario` (`usuario_id`),
+  CONSTRAINT `fk_pedidos_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `ecommerce_pedido_itens` (
+  `id` VARCHAR(48) NOT NULL,
+  `pedido_id` VARCHAR(40) NOT NULL,
+  `produto_id` CHAR(36) DEFAULT NULL,
+  `sku` VARCHAR(40) DEFAULT NULL,
+  `nome_produto` VARCHAR(160) NOT NULL,
+  `categoria` VARCHAR(60) NOT NULL,
+  `quantidade` INT UNSIGNED NOT NULL DEFAULT 1,
+  `preco_unitario` DECIMAL(10,2) NOT NULL,
+  `subtotal` DECIMAL(10,2) NOT NULL,
+  `peso_kg` DECIMAL(8,3) NOT NULL DEFAULT 0.500,
+  PRIMARY KEY (`id`),
+  KEY `idx_pi_pedido` (`pedido_id`),
+  CONSTRAINT `fk_pi_pedido` FOREIGN KEY (`pedido_id`) REFERENCES `ecommerce_pedidos` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_pi_produto` FOREIGN KEY (`produto_id`) REFERENCES `loja_produtos` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `ecommerce_transacoes_mercadopago` (
+  `id` VARCHAR(40) NOT NULL,
+  `pedido_id` VARCHAR(40) DEFAULT NULL,
+  `mercado_pago_payment_id` VARCHAR(80) NOT NULL,
+  `status` VARCHAR(40) NOT NULL,
+  `status_detail` VARCHAR(80) DEFAULT NULL,
+  `valor_transacao` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  `metodo_pagamento` VARCHAR(60) DEFAULT NULL,
+  `payload_resumo` JSON DEFAULT NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_mp_tx_pedido` (`pedido_id`),
+  KEY `idx_mp_tx_payment` (`mercado_pago_payment_id`),
+  CONSTRAINT `fk_mp_tx_pedido` FOREIGN KEY (`pedido_id`) REFERENCES `ecommerce_pedidos` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- =============================================================================
 -- DADOS INICIAIS (SEEDS ESSENCIAIS)
 -- =============================================================================
@@ -559,3 +719,34 @@ VALUES
     0,
     'armeiro'
   );
+
+INSERT IGNORE INTO `configuracoes_pagamento` (
+  `id`, `razao_social`, `nome_fantasia`, `cnpj`, `inscricao_estadual`, `email_financeiro`, `telefone_financeiro`,
+  `cep_origem`, `endereco_origem`, `cidade_origem`, `uf_origem`,
+  `banco_codigo`, `banco_nome`, `agencia`, `conta`, `conta_digito`, `tipo_conta`, `titular_conta`, `chave_pix`, `tipo_chave_pix`,
+  `mercado_pago_ativo`, `mercado_pago_ambiente`, `mercado_pago_statement_descriptor`
+) VALUES (
+  1,
+  'CASAMATA CLUBE DE TIRO E CACA LTDA',
+  'Casamata Clube de Tiro e Caça',
+  '42.815.903/0001-68',
+  '004281590.00-12',
+  'financeiro@casamataclubedetiro.com.br',
+  '(31) 9 9702-1160',
+  '32604-225',
+  'Av. Edmeia Mattos Lazzarotti, 1101 - Angola',
+  'Betim',
+  'MG',
+  '323',
+  'Mercado Pago - IP Representações Ltda.',
+  '0001',
+  '7845129',
+  '0',
+  'corrente',
+  'CASAMATA CLUBE DE TIRO E CACA LTDA',
+  '42.815.903/0001-68',
+  'cnpj',
+  1,
+  'sandbox',
+  'CASAMATA'
+);

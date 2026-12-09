@@ -21,6 +21,7 @@ interface PublicHeaderProps {
   activePage: PublicPageId;
   onNavigate: (page: PublicPageId) => void;
   currentUser: UserPublic | null;
+  cartCount?: number;
   onOpenAuth: () => void;
   onOpenPortal: () => void;
 }
@@ -45,6 +46,7 @@ export function PublicHeader({
   activePage,
   onNavigate,
   currentUser,
+  cartCount = 0,
   onOpenAuth,
   onOpenPortal,
 }: PublicHeaderProps) {
@@ -133,7 +135,7 @@ export function PublicHeader({
                   : 'opacity-90'
               }`}
             >
-              {item.label}
+              {item.id === 'loja' && cartCount > 0 ? `${item.label} (${cartCount})` : item.label}
             </button>
           ))}
 

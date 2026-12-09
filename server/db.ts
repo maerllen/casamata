@@ -6,6 +6,7 @@ import {
   initMySQLConnection,
   loadStateFromMySQL,
 } from './mysql';
+import { getDefaultPaymentConfig, getProductWeightKg, isProductControlled } from '../src/ecommerceUtils';
 import type {
   CalendarEvent,
   Comanda,
@@ -14,6 +15,7 @@ import type {
   ContactMessage,
   Course,
   CourseEnrollment,
+  EcommerceOrder,
   GunsmithOrder,
   GunsmithSchedule,
   Habitualidade,
@@ -21,6 +23,7 @@ import type {
   MediaItem,
   MemberDocument,
   NewsletterSubscriber,
+  PaymentConfig,
   SiteSettings,
   StockEntry,
   StoreProduct,
@@ -54,6 +57,8 @@ export interface CasamataDatabase {
   documents: MemberDocument[];
   contactMessages: ContactMessage[];
   newsletterSubscribers: NewsletterSubscriber[];
+  paymentConfig: PaymentConfig;
+  ecommerceOrders: EcommerceOrder[];
 }
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
@@ -185,6 +190,25 @@ function normalizeDatabase(db: CasamataDatabase): CasamataDatabase {
   }
   if (!Array.isArray(db.stockEntries)) {
     db.stockEntries = [];
+  }
+  const defaultPayment = getDefaultPaymentConfig();
+  db.paymentConfig = {
+    ...defaultPayment,
+    ...(db.paymentConfig || {}),
+  };
+  if (!Array.isArray(db.ecommerceOrders)) {
+    db.ecommerceOrders = [];
+  }
+  if (Array.isArray(db.storeProducts)) {
+    db.storeProducts = db.storeProducts.map((p, idx) => ({
+      ...p,
+      sku: p.sku || `CM-${String(idx + 1).padStart(4, '0')}`,
+      pesoKg: typeof p.pesoKg === 'number' && p.pesoKg > 0 ? p.pesoKg : getProductWeightKg(p),
+      alturaCm: p.alturaCm || 12,
+      larguraCm: p.larguraCm || 18,
+      comprimentoCm: p.comprimentoCm || 24,
+      produtoControlado: typeof p.produtoControlado === 'boolean' ? p.produtoControlado : isProductControlled(p),
+    }));
   }
   return db;
 }
@@ -1007,6 +1031,64 @@ function createSeedDatabase(): CasamataDatabase {
     ],
     contactMessages: [],
     newsletterSubscribers: [],
+    paymentConfig: getDefaultPaymentConfig(now),
+    ecommerceOrders: [
+      {
+        id: 'ord-seed-1',
+        numero: 'PED-2026-0001',
+        userId: 'usr-filiado-1',
+        clienteNome: 'Carlos Eduardo Mendonça',
+        clienteCpf: '123.456.789-01',
+        clienteEmail: 'carlos.mendonca@exemplo.com.br',
+        clienteTelefone: '(31) 98841-2201',
+        numeroCr: 'CR-482910-4RM',
+        cep: '32604-225',
+        logradouro: 'Av. Edmeia Mattos Lazzarotti',
+        numeroEndereco: '1101',
+        bairro: 'Angola',
+        cidade: 'Betim',
+        uf: 'MG',
+        freteMetodo: 'retirada',
+        freteNome: 'Retirada no Clube Casamata (Betim - MG)',
+        freteValor: 0,
+        fretePrazo: 'Disponível em até 2 horas úteis na Recepção (Betim - MG)',
+        items: [
+          {
+            productId: 'prd-3',
+            sku: 'CM-0003',
+            nome: 'Abafador Eletrônico Tático Slim Pro NRR 24dB',
+            categoria: 'Equipamentos',
+            fotoUrl: '/src/assets/images/loja_equipamentos_taticos_1796825527263.jpg',
+            quantidade: 1,
+            precoUnitario: 429,
+            subtotal: 429,
+            pesoKg: 0.75,
+          },
+          {
+            productId: 'prd-4',
+            sku: 'CM-0004',
+            nome: 'Camisa Polo Dry-Fit Oficial Casamata Alcateia',
+            categoria: 'Vestuário',
+            fotoUrl: '/src/assets/images/infra_clube_lounges_1796825524459.jpg',
+            quantidade: 1,
+            precoUnitario: 159,
+            subtotal: 159,
+            pesoKg: 0.35,
+          },
+        ],
+        subtotal: 588,
+        desconto: 29.4,
+        total: 558.6,
+        metodoPagamento: 'pix',
+        parcelas: 1,
+        status: 'pago',
+        mercadoPagoStatus: 'approved',
+        mercadoPagoPaymentId: 'MP-SEED-20260001',
+        pagoEm: now,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ],
   };
 }
 

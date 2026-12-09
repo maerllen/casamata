@@ -228,12 +228,12 @@ async function syncNormalizedTablesBestEffort(activePool: Pool, db: CasamataData
       );
     }
 
-    // 4. Store products (including Peças de Armaria & visivel_na_loja)
+    // 4. Store products (including Peças de Armaria, dimensões de frete & visivel_na_loja)
     for (const p of db.storeProducts) {
       await activePool.execute(
         `INSERT INTO loja_produtos
-          (id, nome, categoria, descricao, preco, preco_promocional, foto_url, formas_pagamento_json, estoque, destaque, calibre_ou_especificacao, visivel_na_loja, criado_por_perfil)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          (id, nome, categoria, descricao, preco, preco_promocional, foto_url, formas_pagamento_json, estoque, destaque, calibre_ou_especificacao, sku, peso_kg, altura_cm, largura_cm, comprimento_cm, produto_controlado, visivel_na_loja, criado_por_perfil)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE
           nome = VALUES(nome),
           categoria = VALUES(categoria),
@@ -245,6 +245,12 @@ async function syncNormalizedTablesBestEffort(activePool: Pool, db: CasamataData
           estoque = VALUES(estoque),
           destaque = VALUES(destaque),
           calibre_ou_especificacao = VALUES(calibre_ou_especificacao),
+          sku = VALUES(sku),
+          peso_kg = VALUES(peso_kg),
+          altura_cm = VALUES(altura_cm),
+          largura_cm = VALUES(largura_cm),
+          comprimento_cm = VALUES(comprimento_cm),
+          produto_controlado = VALUES(produto_controlado),
           visivel_na_loja = VALUES(visivel_na_loja)`,
         [
           p.id,
@@ -258,10 +264,199 @@ async function syncNormalizedTablesBestEffort(activePool: Pool, db: CasamataData
           p.estoque,
           p.destaque ? 1 : 0,
           p.calibreOuEspecificacao || null,
+          p.sku || null,
+          p.pesoKg ?? 0.5,
+          p.alturaCm ?? 12,
+          p.larguraCm ?? 18,
+          p.comprimentoCm ?? 24,
+          p.produtoControlado ? 1 : 0,
           p.visivelNaLoja === false ? 0 : 1,
           p.criadoPorRole,
         ]
       );
+    }
+
+    // 5. Payment & Mercado Pago configuration (Admin)
+    if (db.paymentConfig) {
+      const pc = db.paymentConfig;
+      await activePool.execute(
+        `INSERT INTO configuracoes_pagamento
+          (id, razao_social, nome_fantasia, cnpj, inscricao_estadual, email_financeiro, telefone_financeiro,
+           cep_origem, endereco_origem, cidade_origem, uf_origem,
+           banco_codigo, banco_nome, agencia, conta, conta_digito, tipo_conta, titular_conta, chave_pix, tipo_chave_pix,
+           mercado_pago_ativo, mercado_pago_ambiente, mercado_pago_public_key, mercado_pago_collector_id, mercado_pago_statement_descriptor,
+           aceita_pix, aceita_cartao, aceita_boleto, desconto_pix_percentual, max_parcelas, max_parcelas_sem_juros,
+           frete_gratis_acima_de, retirada_local_ativa, prazo_retirada_local, frete_motoboy_ativo, valor_motoboy_regiao,
+           frete_base_pac_mg, frete_base_sedex_mg, frete_base_pac_sudeste, frete_base_sedex_sudeste,
+           frete_base_pac_outros, frete_base_sedex_outros, frete_adicional_por_kg, atualizado_por)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+          razao_social = VALUES(razao_social),
+          nome_fantasia = VALUES(nome_fantasia),
+          cnpj = VALUES(cnpj),
+          inscricao_estadual = VALUES(inscricao_estadual),
+          email_financeiro = VALUES(email_financeiro),
+          telefone_financeiro = VALUES(telefone_financeiro),
+          cep_origem = VALUES(cep_origem),
+          endereco_origem = VALUES(endereco_origem),
+          cidade_origem = VALUES(cidade_origem),
+          uf_origem = VALUES(uf_origem),
+          banco_codigo = VALUES(banco_codigo),
+          banco_nome = VALUES(banco_nome),
+          agencia = VALUES(agencia),
+          conta = VALUES(conta),
+          conta_digito = VALUES(conta_digito),
+          tipo_conta = VALUES(tipo_conta),
+          titular_conta = VALUES(titular_conta),
+          chave_pix = VALUES(chave_pix),
+          tipo_chave_pix = VALUES(tipo_chave_pix),
+          mercado_pago_ativo = VALUES(mercado_pago_ativo),
+          mercado_pago_ambiente = VALUES(mercado_pago_ambiente),
+          mercado_pago_public_key = VALUES(mercado_pago_public_key),
+          mercado_pago_collector_id = VALUES(mercado_pago_collector_id),
+          mercado_pago_statement_descriptor = VALUES(mercado_pago_statement_descriptor),
+          aceita_pix = VALUES(aceita_pix),
+          aceita_cartao = VALUES(aceita_cartao),
+          aceita_boleto = VALUES(aceita_boleto),
+          desconto_pix_percentual = VALUES(desconto_pix_percentual),
+          max_parcelas = VALUES(max_parcelas),
+          max_parcelas_sem_juros = VALUES(max_parcelas_sem_juros),
+          frete_gratis_acima_de = VALUES(frete_gratis_acima_de),
+          retirada_local_ativa = VALUES(retirada_local_ativa),
+          prazo_retirada_local = VALUES(prazo_retirada_local),
+          frete_motoboy_ativo = VALUES(frete_motoboy_ativo),
+          valor_motoboy_regiao = VALUES(valor_motoboy_regiao),
+          frete_base_pac_mg = VALUES(frete_base_pac_mg),
+          frete_base_sedex_mg = VALUES(frete_base_sedex_mg),
+          frete_base_pac_sudeste = VALUES(frete_base_pac_sudeste),
+          frete_base_sedex_sudeste = VALUES(frete_base_sedex_sudeste),
+          frete_base_pac_outros = VALUES(frete_base_pac_outros),
+          frete_base_sedex_outros = VALUES(frete_base_sedex_outros),
+          frete_adicional_por_kg = VALUES(frete_adicional_por_kg),
+          atualizado_por = VALUES(atualizado_por)`,
+        [
+          1,
+          pc.razaoSocial,
+          pc.nomeFantasia,
+          pc.cnpj,
+          pc.inscricaoEstadual || null,
+          pc.emailFinanceiro || null,
+          pc.telefoneFinanceiro || null,
+          pc.cepOrigem,
+          pc.enderecoOrigem || null,
+          pc.cidadeOrigem,
+          pc.ufOrigem,
+          pc.bancoCodigo || null,
+          pc.bancoNome || null,
+          pc.agencia || null,
+          pc.conta || null,
+          pc.contaDigito || null,
+          pc.tipoConta,
+          pc.titularConta || null,
+          pc.chavePix || null,
+          pc.tipoChavePix,
+          pc.mercadoPagoAtivo ? 1 : 0,
+          pc.mercadoPagoAmbiente,
+          pc.mercadoPagoPublicKey || null,
+          pc.mercadoPagoCollectorId || null,
+          pc.mercadoPagoStatementDescriptor || 'CASAMATA',
+          pc.aceitaPix ? 1 : 0,
+          pc.aceitaCartao ? 1 : 0,
+          pc.aceitaBoleto ? 1 : 0,
+          pc.descontoPixPercentual,
+          pc.maxParcelas,
+          pc.maxParcelasSemJuros,
+          pc.freteGratisAcimaDe,
+          pc.retiradaLocalAtiva ? 1 : 0,
+          pc.prazoRetiradaLocal || null,
+          pc.freteMotoboyAtivo ? 1 : 0,
+          pc.valorMotoboyRegiao,
+          pc.freteBasePacMg,
+          pc.freteBaseSedexMg,
+          pc.freteBasePacSudeste,
+          pc.freteBaseSedexSudeste,
+          pc.freteBasePacOutros,
+          pc.freteBaseSedexOutros,
+          pc.freteAdicionalPorKg,
+          pc.updatedBy || null,
+        ]
+      );
+    }
+
+    // 6. E-commerce orders & line items
+    for (const ord of db.ecommerceOrders || []) {
+      await activePool.execute(
+        `INSERT INTO ecommerce_pedidos
+          (id, numero, usuario_id, cliente_nome, cliente_cpf, cliente_email, cliente_telefone, numero_cr,
+           cep, logradouro, numero_endereco, complemento, bairro, cidade, uf,
+           frete_metodo, frete_nome, frete_valor, frete_prazo, codigo_rastreio,
+           subtotal, desconto, total, metodo_pagamento, parcelas, status,
+           mercado_pago_status, mercado_pago_preference_id, mercado_pago_payment_id, mercado_pago_checkout_url,
+           pix_copia_e_cola, boleto_linha_digitavel, observacoes)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+          status = VALUES(status),
+          codigo_rastreio = VALUES(codigo_rastreio),
+          mercado_pago_status = VALUES(mercado_pago_status),
+          mercado_pago_payment_id = VALUES(mercado_pago_payment_id),
+          observacoes = VALUES(observacoes)`,
+        [
+          ord.id,
+          ord.numero,
+          ord.userId || null,
+          ord.clienteNome,
+          ord.clienteCpf,
+          ord.clienteEmail,
+          ord.clienteTelefone,
+          ord.numeroCr || null,
+          ord.cep,
+          ord.logradouro,
+          ord.numeroEndereco,
+          ord.complemento || null,
+          ord.bairro,
+          ord.cidade,
+          ord.uf,
+          ord.freteMetodo,
+          ord.freteNome,
+          ord.freteValor,
+          ord.fretePrazo,
+          ord.codigoRastreio || null,
+          ord.subtotal,
+          ord.desconto,
+          ord.total,
+          ord.metodoPagamento,
+          ord.parcelas,
+          ord.status,
+          ord.mercadoPagoStatus,
+          ord.mercadoPagoPreferenceId || null,
+          ord.mercadoPagoPaymentId || null,
+          ord.mercadoPagoCheckoutUrl || null,
+          ord.pixCopiaECola || null,
+          ord.boletoLinhaDigitavel || null,
+          ord.observacoes || null,
+        ]
+      );
+
+      for (let i = 0; i < ord.items.length; i++) {
+        const it = ord.items[i];
+        await activePool.execute(
+          `INSERT IGNORE INTO ecommerce_pedido_itens
+            (id, pedido_id, produto_id, sku, nome_produto, categoria, quantidade, preco_unitario, subtotal, peso_kg)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            `${ord.id}-it-${i + 1}`,
+            ord.id,
+            it.productId,
+            it.sku || null,
+            it.nome,
+            it.categoria,
+            it.quantidade,
+            it.precoUnitario,
+            it.subtotal,
+            it.pesoKg,
+          ]
+        );
+      }
     }
   } catch {
     // Normalized SQL tables may not be imported yet; casamata_app_state keeps full persistence intact.
