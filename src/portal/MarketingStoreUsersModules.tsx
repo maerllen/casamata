@@ -1207,6 +1207,7 @@ export function StoreSalesPanel({
     fotoUrl: '/src/assets/images/loja_equipamentos_taticos_1796825527263.jpg',
     formasPagamento: ['PIX', 'Cartão até 12x', 'Débito'],
     destaque: false,
+    visivelNaLoja: true,
   });
 
   const [form, setForm] = useState(defaultProductForm);
@@ -1274,10 +1275,10 @@ export function StoreSalesPanel({
     <div className="space-y-6">
       <div>
         <h2 className="font-display text-3xl font-bold" style={{ color: theme.textPrimary }}>
-          Gestão da Loja Virtual (Vendas)
+          Gestão da Loja Virtual & Produtos da Armaria
         </h2>
         <p className="text-xs mt-1" style={{ color: theme.textMuted }}>
-          Cadastre e edite produtos nas categorias Armas, Munições, Equipamentos, Vestuário, Cutelaria, Para armas e Serviços de Armaria, incluindo preços, promoções, pagamentos e fotos.
+          Cadastre e edite produtos, peças e serviços em qualquer segmento (Armas, Munições, Equipamentos, Vestuário, Cutelaria, Para armas, Serviços de Armaria e Peças de Armaria), com fotos e controle de visibilidade na Loja Virtual.
         </p>
       </div>
 
@@ -1432,14 +1433,26 @@ export function StoreSalesPanel({
             />
           </div>
 
-          <label className="flex items-center gap-2 text-xs cursor-pointer">
-            <input
-              type="checkbox"
-              checked={form.destaque}
-              onChange={(e) => setForm({ ...form, destaque: e.target.checked })}
-            />
-            <span>Destacar na Página Inicial</span>
-          </label>
+          <div className="space-y-2">
+            <label className="flex items-center gap-2 text-xs cursor-pointer">
+              <input
+                type="checkbox"
+                checked={form.visivelNaLoja}
+                onChange={(e) => setForm({ ...form, visivelNaLoja: e.target.checked })}
+              />
+              <span>Visível na Loja Virtual pública (desmarque para uso interno da Armaria)</span>
+            </label>
+            {form.visivelNaLoja && (
+              <label className="flex items-center gap-2 text-xs cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={form.destaque}
+                  onChange={(e) => setForm({ ...form, destaque: e.target.checked })}
+                />
+                <span>Destacar na Página Inicial</span>
+              </label>
+            )}
+          </div>
 
           <button
             type="submit"
@@ -1466,9 +1479,16 @@ export function StoreSalesPanel({
                   style={{ borderColor: theme.surfaceBorder }}
                 />
                 <div className="min-w-0">
-                  <div className="text-xs font-semibold" style={{ color: theme.accent }}>
-                    {p.categoria} · Estoque: {p.estoque}
-                    {p.destaque ? ' · Destaque' : ''}
+                  <div className="text-xs font-semibold flex flex-wrap items-center gap-1.5" style={{ color: theme.accent }}>
+                    <span>
+                      {p.categoria} · Estoque: {p.estoque}
+                      {p.destaque ? ' · Destaque' : ''}
+                    </span>
+                    {p.visivelNaLoja === false && (
+                      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase bg-amber-500/20 text-amber-600 dark:text-amber-300">
+                        Uso Interno Armaria
+                      </span>
+                    )}
                   </div>
                   <div className="font-semibold text-sm truncate" style={{ color: theme.textPrimary }}>{p.nome}</div>
                   <div className="text-xs font-mono-num" style={{ color: theme.textMuted }}>
@@ -1494,6 +1514,7 @@ export function StoreSalesPanel({
                       fotoUrl: p.fotoUrl,
                       formasPagamento: p.formasPagamento?.length ? p.formasPagamento : ['PIX'],
                       destaque: Boolean(p.destaque),
+                      visivelNaLoja: p.visivelNaLoja !== false,
                     });
                   }}
                   title="Editar produto e imagem"
@@ -1545,12 +1566,14 @@ export function StoreSalesPanel({
 export function UsersAccessPanel({
   theme,
   isAdmin,
+  canEditFiliados = false,
   currentUserId,
   users,
   onRefresh,
 }: {
   theme: ThemeConfig;
   isAdmin: boolean;
+  canEditFiliados?: boolean;
   currentUserId: string;
   users: UserPublic[];
   onRefresh: () => Promise<void>;
@@ -1567,6 +1590,11 @@ export function UsersAccessPanel({
     roles: ['filiado'] as UserRole[],
   });
   const [editingRolesUserId, setEditingRolesUserId] = useState<string | null>(null);
+  const [editNome, setEditNome] = useState('');
+  const [editEmail, setEditEmail] = useState('');
+  const [editFiliacao, setEditFiliacao] = useState('');
+  const [editCrNumero, setEditCrNumero] = useState('');
+  const [editCrValidade, setEditCrValidade] = useState('');
   const [editPassword, setEditPassword] = useState('');
   const [editCpf, setEditCpf] = useState('');
   const [editTelefone, setEditTelefone] = useState('');
@@ -1638,8 +1666,13 @@ export function UsersAccessPanel({
       return;
     }
     setEditingRolesUserId(u.id);
+    setEditNome(u.nome);
+    setEditEmail(u.email);
     setEditCpf(formatCpf(u.cpf));
     setEditTelefone(formatPhone(u.telefone || ''));
+    setEditFiliacao(u.numeroFiliacao || '');
+    setEditCrNumero(u.crNumero || '');
+    setEditCrValidade(u.crValidade || '');
     setEditPassword('');
   };
 
@@ -1653,12 +1686,17 @@ export function UsersAccessPanel({
       await apiRequest(`/api/users/${userId}`, {
         method: 'PATCH',
         body: {
+          nome: editNome,
+          email: editEmail,
           cpf: formatCpf(editCpf),
           telefone: editTelefone ? formatPhone(editTelefone) : '',
+          numeroFiliacao: editFiliacao,
+          crNumero: editCrNumero,
+          crValidade: editCrValidade,
         },
       });
       await onRefresh();
-      setMsg({ type: 'ok', text: 'CPF e telefone atualizados com sucesso.' });
+      setMsg({ type: 'ok', text: 'Dados cadastrais atualizados com sucesso.' });
     } catch (err) {
       setMsg({ type: 'err', text: err instanceof Error ? err.message : 'Erro ao atualizar dados do usuário.' });
     }
@@ -1695,16 +1733,25 @@ export function UsersAccessPanel({
     }
   };
 
+  const canEditTarget = (u: UserPublic) =>
+    isAdmin || (canEditFiliados && u.roles.includes('filiado') && !u.roles.includes('administrador'));
+
   return (
     <div className="space-y-6">
       <div>
         <h2 className="font-display text-3xl font-bold" style={{ color: theme.textPrimary }}>
-          {isAdmin ? 'Usuários, Filiados & Níveis de Acesso' : 'Cadastro de Filiados'}
+          {isAdmin
+            ? 'Usuários, Filiados & Níveis de Acesso'
+            : canEditFiliados
+              ? 'Cadastro e Edição de Filiados'
+              : 'Cadastro de Filiados'}
         </h2>
         <p className="text-xs mt-1" style={{ color: theme.textMuted }}>
           {isAdmin
             ? 'Um mesmo usuário pode acumular múltiplos níveis de acesso simultaneamente (ex: Instrutor + Filiado + Armeiro).'
-            : 'Recepção e Marketing podem cadastrar novos usuários filiados no sistema.'}
+            : canEditFiliados
+              ? 'A Recepção pode cadastrar novos filiados e editar os dados cadastrais de filiados existentes.'
+              : 'Marketing pode cadastrar novos usuários filiados no sistema.'}
         </p>
       </div>
 
@@ -1855,7 +1902,7 @@ export function UsersAccessPanel({
                     {u.telefone ? ` · Tel: ${u.telefone}` : ''}
                   </div>
                 </div>
-                {isAdmin && (
+                {canEditTarget(u) && (
                   <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
@@ -1863,9 +1910,13 @@ export function UsersAccessPanel({
                       className="text-xs font-semibold hover:underline cursor-pointer"
                       style={{ color: theme.accent }}
                     >
-                      {editingRolesUserId === u.id ? 'Fechar edição' : 'Editar dados / acessos'}
+                      {editingRolesUserId === u.id
+                        ? 'Fechar edição'
+                        : isAdmin
+                          ? 'Editar dados / acessos'
+                          : 'Editar filiado'}
                     </button>
-                    {u.id !== currentUserId && (
+                    {isAdmin && u.id !== currentUserId && (
                       confirmDeleteUserId === u.id ? (
                         <div className="flex items-center gap-1">
                           <button
@@ -1904,30 +1955,51 @@ export function UsersAccessPanel({
                 <strong style={{ color: theme.textPrimary }}>
                   {u.roles.map((r) => ALL_ROLES.find((ar) => ar.id === r)?.label || r).join(' · ')}
                 </strong>
+                {u.crNumero ? ` · CR: ${u.crNumero}` : ''}
+                {u.crValidade ? ` (val. ${u.crValidade})` : ''}
               </div>
 
-              {isAdmin && editingRolesUserId === u.id && (
+              {canEditTarget(u) && editingRolesUserId === u.id && (
                 <div className="pt-3 border-t space-y-3" style={{ borderColor: theme.surfaceBorder }}>
-                  <div className="flex flex-wrap gap-1.5">
-                    {ALL_ROLES.map((r) => {
-                      const active = u.roles.includes(r.id);
-                      return (
-                        <button
-                          key={r.id}
-                          type="button"
-                          onClick={() => handleToggleUserRole(u, r.id)}
-                          className="px-2.5 py-1 rounded text-[11px] font-semibold border cursor-pointer inline-flex items-center gap-1"
-                          style={{
-                            backgroundColor: active ? theme.accent : 'transparent',
-                            color: active ? '#FFFFFF' : theme.textMuted,
-                            borderColor: active ? theme.accent : theme.surfaceBorder,
-                          }}
-                        >
-                          {active && <Check className="w-3 h-3" />}
-                          {r.label}
-                        </button>
-                      );
-                    })}
+                  {isAdmin && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {ALL_ROLES.map((r) => {
+                        const active = u.roles.includes(r.id);
+                        return (
+                          <button
+                            key={r.id}
+                            type="button"
+                            onClick={() => handleToggleUserRole(u, r.id)}
+                            className="px-2.5 py-1 rounded text-[11px] font-semibold border cursor-pointer inline-flex items-center gap-1"
+                            style={{
+                              backgroundColor: active ? theme.accent : 'transparent',
+                              color: active ? '#FFFFFF' : theme.textMuted,
+                              borderColor: active ? theme.accent : theme.surfaceBorder,
+                            }}
+                          >
+                            {active && <Check className="w-3 h-3" />}
+                            {r.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      value={editNome}
+                      onChange={(e) => setEditNome(e.target.value)}
+                      placeholder="Nome completo"
+                      className="px-3 py-1.5 text-xs rounded-lg border bg-transparent"
+                      style={{ borderColor: theme.surfaceBorder }}
+                    />
+                    <input
+                      type="email"
+                      value={editEmail}
+                      onChange={(e) => setEditEmail(e.target.value)}
+                      placeholder="E-mail"
+                      className="px-3 py-1.5 text-xs rounded-lg border bg-transparent"
+                      style={{ borderColor: theme.surfaceBorder }}
+                    />
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <input
@@ -1949,13 +2021,36 @@ export function UsersAccessPanel({
                       className="px-3 py-1.5 text-xs rounded-lg border bg-transparent font-mono-num"
                       style={{ borderColor: theme.surfaceBorder }}
                     />
+                    <input
+                      value={editFiliacao}
+                      onChange={(e) => setEditFiliacao(e.target.value)}
+                      placeholder="Nº Filiação"
+                      className="px-3 py-1.5 text-xs rounded-lg border bg-transparent font-mono-num"
+                      style={{ borderColor: theme.surfaceBorder }}
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <input
+                      value={editCrNumero}
+                      onChange={(e) => setEditCrNumero(e.target.value)}
+                      placeholder="Nº CR"
+                      className="px-3 py-1.5 text-xs rounded-lg border bg-transparent font-mono-num"
+                      style={{ borderColor: theme.surfaceBorder }}
+                    />
+                    <input
+                      type="date"
+                      value={editCrValidade}
+                      onChange={(e) => setEditCrValidade(e.target.value)}
+                      className="px-3 py-1.5 text-xs rounded-lg border bg-transparent font-mono-num"
+                      style={{ borderColor: theme.surfaceBorder }}
+                    />
                     <button
                       type="button"
                       onClick={() => handleUpdateUserData(u.id)}
-                      className="px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer"
-                      style={{ borderColor: theme.accent, color: theme.accent }}
+                      className="px-3 py-1.5 rounded-lg text-xs font-semibold text-white cursor-pointer"
+                      style={{ backgroundColor: theme.accent }}
                     >
-                      Salvar CPF / Tel
+                      Salvar Dados Cadastrais
                     </button>
                   </div>
                   <div className="flex gap-2">
@@ -1970,8 +2065,8 @@ export function UsersAccessPanel({
                     <button
                       type="button"
                       onClick={() => handleUpdatePassword(u.id)}
-                      className="px-3 py-1.5 rounded-lg text-xs font-semibold text-white cursor-pointer"
-                      style={{ backgroundColor: theme.accent }}
+                      className="px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer"
+                      style={{ borderColor: theme.accent, color: theme.accent }}
                     >
                       Salvar Senha
                     </button>

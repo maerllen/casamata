@@ -8,13 +8,13 @@ export type UserRole =
   | 'instrutor';
 
 export const ALL_ROLES: { id: UserRole; label: string; description: string }[] = [
-  { id: 'administrador', label: 'Administrador', description: 'Acesso irrestrito a todos os módulos e usuários' },
-  { id: 'filiado', label: 'Filiado', description: 'Resultados, habitualidades, chamados, documentos e histórico' },
-  { id: 'venda', label: 'Venda', description: 'Cadastro de produtos, promoções e pagamentos da Loja Virtual' },
+  { id: 'administrador', label: 'Administrador', description: 'Acesso irrestrito a todos os módulos, imagens e dados do site e sistema' },
+  { id: 'filiado', label: 'Filiado', description: 'Perfil, resultados, habitualidades, chamados, documentos, convidados e comanda em tempo real' },
+  { id: 'venda', label: 'Venda', description: 'Gestão completa da Loja Virtual: produtos e serviços em qualquer segmento' },
   { id: 'marketing', label: 'Marketing', description: 'Calendário, cursos, mídias, filiados e temas comemorativos' },
-  { id: 'recepcao', label: 'Recepção', description: 'Calendário, chamados, documentos, filiados e comandas' },
-  { id: 'armeiro', label: 'Armeiro', description: 'Serviços na loja, agendamentos e entrada/saída de armas' },
-  { id: 'instrutor', label: 'Instrutor', description: 'Gestão de comandas abertas, lançamentos e itens de consumo' },
+  { id: 'recepcao', label: 'Recepção', description: 'Produtos loja/armaria, cadastro e edição de filiados, visitantes/convidados e comandas' },
+  { id: 'armeiro', label: 'Armeiro', description: 'Armaria, estoque de peças (loja/interno), lançamentos em qualquer comanda aberta e histórico' },
+  { id: 'instrutor', label: 'Instrutor', description: 'Corpo Técnico Casamata, materiais/serviços de estande, assumir comandas e histórico' },
 ];
 
 export type SiteThemeId =
@@ -168,7 +168,8 @@ export type StoreCategory =
   | 'Vestuário'
   | 'Cutelaria'
   | 'Para armas'
-  | 'Serviços de Armaria';
+  | 'Serviços de Armaria'
+  | 'Peças de Armaria';
 
 export const STORE_CATEGORIES: StoreCategory[] = [
   'Armas',
@@ -178,6 +179,7 @@ export const STORE_CATEGORIES: StoreCategory[] = [
   'Cutelaria',
   'Para armas',
   'Serviços de Armaria',
+  'Peças de Armaria',
 ];
 
 export interface StoreProduct {
@@ -191,8 +193,9 @@ export interface StoreProduct {
   formasPagamento: string[];
   estoque: number;
   destaque?: boolean;
+  visivelNaLoja?: boolean; // true (padrão) = aparece na Loja Virtual; false = uso interno na Armaria
   calibreOuEspecificacao?: string;
-  criadoPorRole: 'venda' | 'armeiro' | 'administrador';
+  criadoPorRole: 'venda' | 'armeiro' | 'recepcao' | 'administrador';
   createdAt: string;
 }
 
@@ -279,6 +282,8 @@ export type ComandaClientType = 'filiado' | 'visitante' | 'convidado';
 export interface ComandaLineItem {
   id: string;
   consumptionItemId: string;
+  storeProductId?: string;
+  sourceType?: 'consumption' | 'store';
   nomeProduto: string;
   quantidade: number;
   valorUnitario: number;

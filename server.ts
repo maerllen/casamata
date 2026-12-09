@@ -201,6 +201,7 @@ const VALID_STORE_CATS: StoreCategory[] = [
   'Cutelaria',
   'Para armas',
   'Serviços de Armaria',
+  'Peças de Armaria',
 ];
 
 const VALID_CAL_CATS: CalendarCategory[] = [
@@ -238,7 +239,7 @@ app.get('/api/public/bootstrap', (_req, res) => {
     instructors: db.instructors.filter((i) => !i.archived),
     courses: db.courses.filter((c) => !c.archived),
     calendarEvents: db.calendarEvents.filter((e) => !e.archived),
-    storeProducts: db.storeProducts,
+    storeProducts: db.storeProducts.filter((p) => p.visivelNaLoja !== false),
     mediaItems: db.mediaItems.filter((m) => !m.archived),
   });
 });
@@ -498,7 +499,7 @@ app.get('/api/portal/summary', requireAuth, (req: AuthedRequest, res) => {
   const isAdmin = user.roles.includes('administrador');
 
   const canSeeUsers = hasAnyRole(user, ['recepcao', 'marketing', 'instrutor', 'armeiro']);
-  const canSeeAllComandas = hasAnyRole(user, ['recepcao']);
+  const canSeeAllComandas = hasAnyRole(user, ['recepcao', 'armeiro']);
   const isInstructor = user.roles.includes('instrutor');
   const isFiliado = user.roles.includes('filiado');
 
@@ -524,7 +525,7 @@ app.get('/api/portal/summary', requireAuth, (req: AuthedRequest, res) => {
     }
     if (isFiliado) {
       for (const c of db.comandas) {
-        if (c.filiadoId === user.id) add(c);
+        if (c.filiadoId === user.id || c.linkedFiliadoId === user.id) add(c);
       }
     }
   }
@@ -551,7 +552,7 @@ app.get('/api/portal/summary', requireAuth, (req: AuthedRequest, res) => {
     users: canSeeUsers ? db.users.map(toPublicUser) : [toPublicUser(user)],
     comandas,
     consumptionItems: hasAnyRole(user, ['instrutor', 'armeiro', 'recepcao']) ? db.consumptionItems : [],
-    storeProducts: hasAnyRole(user, ['venda', 'armeiro']) ? db.storeProducts : [],
+    storeProducts: hasAnyRole(user, ['venda', 'armeiro', 'recepcao']) ? db.storeProducts : [],
     calendarEvents: db.calendarEvents,
     courses: db.courses,
     courseEnrollments: hasAnyRole(user, ['marketing', 'recepcao']) ? db.courseEnrollments : [],
@@ -632,14 +633,34 @@ app.post('/api/users', requireAuth, requireRoles('recepcao', 'marketing'), (req:
   res.status(201).json({ user: toPublicUser(newUser) });
 });
 
-app.patch('/api/users/:id', requireAuth, requireRoles('administrador'), (req: AuthedRequest, res) => {
+app.patch('/api/users/:id', requireAuth, requireRoles('administrador', 'recepcao'), (req: AuthedRequest, res) => {
   const db = loadDb();
+  const actor = req.authUser!;
+  const isAdmin = actor.roles.includes('administrador');
   const target = db.users.find((u) => u.id === req.params.id);
   if (!target) {
     res.status(404).json({ error: 'Usuário não encontrado.' });
     return;
   }
+  if (!isAdmin) {
+    if (!target.roles.includes('filiado') || target.roles.includes('administrador')) {
+      res.status(403).json({ error: 'Recepção só pode alterar dados cadastrais de filiados.' });
+      return;
+    }
+  }
   if (typeof req.body?.nome === 'string' && req.body.nome.trim()) target.nome = cleanStr(req.body.nome, 120);
+  if (typeof req.body?.email === 'string' && req.body.email.trim()) {
+    const nextEmail = cleanStr(req.body.email, 120).toLowerCase();
+    if (!nextEmail.includes('@')) {
+      res.status(400).json({ error: 'E-mail inválido.' });
+      return;
+    }
+    if (db.users.some((u) => u.id !== target.id && u.email.toLowerCase() === nextEmail)) {
+      res.status(409).json({ error: 'Já existe outro usuário cadastrado com este e-mail.' });
+      return;
+    }
+    target.email = nextEmail;
+  }
   if (typeof req.body?.telefone === 'string') target.telefone = formatPhoneServer(req.body.telefone);
   if (typeof req.body?.cpf === 'string' && req.body.cpf.trim()) {
     const nextCpf = formatCpfServer(req.body.cpf);
@@ -657,14 +678,14 @@ app.patch('/api/users/:id', requireAuth, requireRoles('administrador'), (req: Au
   if (typeof req.body?.numeroFiliacao === 'string') target.numeroFiliacao = cleanStr(req.body.numeroFiliacao, 40) || undefined;
   if (typeof req.body?.crNumero === 'string') target.crNumero = cleanStr(req.body.crNumero, 40) || undefined;
   if (typeof req.body?.crValidade === 'string') target.crValidade = cleanStr(req.body.crValidade, 20) || undefined;
-  if (typeof req.body?.ativo === 'boolean') {
+  if (isAdmin && typeof req.body?.ativo === 'boolean') {
     if (target.id === req.authUser!.id && !req.body.ativo) {
       res.status(400).json({ error: 'Você não pode desativar sua própria conta de administrador.' });
       return;
     }
     target.ativo = req.body.ativo;
   }
-  if (Array.isArray(req.body?.roles)) {
+  if (isAdmin && Array.isArray(req.body?.roles)) {
     const filtered = req.body.roles.filter((r: unknown): r is UserRole =>
       typeof r === 'string' && VALID_ROLES.includes(r as UserRole)
     );
@@ -796,7 +817,18 @@ app.patch('/api/settings/site', requireAuth, requireRoles('administrador'), (req
   res.json({ settings: db.settings });
 });
 
-app.post('/api/instructors', requireAuth, requireRoles('administrador'), (req: AuthedRequest, res) => {
+app.patch('/api/settings/instructors-header', requireAuth, requireRoles('administrador', 'instrutor'), (req: AuthedRequest, res) => {
+  const db = loadDb();
+  const b = req.body || {};
+  if (typeof b.instructorsEyebrow === 'string') db.settings.instructorsEyebrow = cleanStr(b.instructorsEyebrow, 120);
+  if (typeof b.instructorsTitle === 'string') db.settings.instructorsTitle = cleanStr(b.instructorsTitle, 140);
+  if (typeof b.instructorsSubtitle === 'string') db.settings.instructorsSubtitle = cleanStr(b.instructorsSubtitle, 400);
+  db.settings.updatedAt = new Date().toISOString();
+  saveDb(db);
+  res.json({ settings: db.settings });
+});
+
+app.post('/api/instructors', requireAuth, requireRoles('administrador', 'instrutor'), (req: AuthedRequest, res) => {
   const db = loadDb();
   const nome = cleanStr(req.body?.nome, 120);
   if (!nome) {
@@ -821,7 +853,7 @@ app.post('/api/instructors', requireAuth, requireRoles('administrador'), (req: A
   res.status(201).json({ instructor });
 });
 
-app.patch('/api/instructors/:id', requireAuth, requireRoles('administrador'), (req: AuthedRequest, res) => {
+app.patch('/api/instructors/:id', requireAuth, requireRoles('administrador', 'instrutor'), (req: AuthedRequest, res) => {
   const db = loadDb();
   const instructor = db.instructors.find((i) => i.id === req.params.id);
   if (!instructor) {
@@ -1037,29 +1069,36 @@ app.delete('/api/calendar/:id', requireAuth, requireRoles('marketing', 'recepcao
 });
 
 // =========================================================================
-// VIRTUAL STORE (VENDA & ARMEIRO)
+// VIRTUAL STORE & ARMARIA PARTS (VENDA, RECEPÇÃO, ARMEIRO & ADMIN)
 // =========================================================================
 
-app.post('/api/store', requireAuth, requireRoles('venda', 'armeiro'), (req: AuthedRequest, res) => {
+app.post('/api/store', requireAuth, requireRoles('venda', 'armeiro', 'recepcao'), (req: AuthedRequest, res) => {
   const db = loadDb();
   const actor = req.authUser!;
   const isAdmin = actor.roles.includes('administrador');
   const isVenda = actor.roles.includes('venda');
+  const isRecepcao = actor.roles.includes('recepcao');
   const isArmeiro = actor.roles.includes('armeiro');
+  const canAnyCategory = isAdmin || isVenda || isRecepcao;
 
   let categoria: StoreCategory = VALID_STORE_CATS.includes(req.body?.categoria)
     ? (req.body.categoria as StoreCategory)
     : 'Equipamentos';
 
-  // Pure armeiro (without venda/admin) creates Serviços de Armaria
-  if (!isAdmin && !isVenda && isArmeiro) {
-    categoria = 'Serviços de Armaria';
+  // Pure armeiro (without venda/recepcao/admin) creates Serviços de Armaria or Peças de Armaria
+  if (!canAnyCategory && isArmeiro) {
+    categoria =
+      req.body?.categoria === 'Peças de Armaria' ? 'Peças de Armaria' : 'Serviços de Armaria';
   }
 
   const nome = cleanStr(req.body?.nome, 140);
   const preco = cleanNumber(req.body?.preco, 0);
-  if (!nome || preco <= 0) {
-    res.status(400).json({ error: 'Informe nome do produto/serviço e preço válido.' });
+  if (!nome || preco < 0) {
+    res.status(400).json({ error: 'Informe nome do produto/serviço/peça e preço válido.' });
+    return;
+  }
+  if (preco <= 0 && req.body?.visivelNaLoja !== false) {
+    res.status(400).json({ error: 'Informe um preço maior que zero para itens visíveis na loja.' });
     return;
   }
 
@@ -1073,6 +1112,8 @@ app.post('/api/store', requireAuth, requireRoles('venda', 'armeiro'), (req: Auth
     ? req.body.formasPagamento.map((f: unknown) => cleanStr(f, 40)).filter(Boolean)
     : ['PIX', 'Cartão de Crédito', 'Débito'];
 
+  const visivelNaLoja = req.body?.visivelNaLoja === undefined ? true : Boolean(req.body.visivelNaLoja);
+
   const product = {
     id: `prd-${crypto.randomUUID().slice(0, 8)}`,
     nome,
@@ -1082,17 +1123,19 @@ app.post('/api/store', requireAuth, requireRoles('venda', 'armeiro'), (req: Auth
     precoPromocional,
     fotoUrl: cleanUrl(
       req.body?.fotoUrl,
-      categoria === 'Serviços de Armaria'
+      categoria === 'Serviços de Armaria' || categoria === 'Peças de Armaria'
         ? '/src/assets/images/armaria_bancada_servico_1796825526444.jpg'
         : '/src/assets/images/loja_equipamentos_taticos_1796825527263.jpg'
     ),
     formasPagamento: formasPagamento.length > 0 ? formasPagamento : ['PIX', 'Cartão'],
     estoque: cleanNumber(req.body?.estoque, 0, 100000),
-    destaque: Boolean(req.body?.destaque),
+    destaque: visivelNaLoja ? Boolean(req.body?.destaque) : false,
+    visivelNaLoja,
     calibreOuEspecificacao: cleanStr(req.body?.calibreOuEspecificacao, 80),
-    criadoPorRole: (isAdmin ? 'administrador' : isVenda ? 'venda' : 'armeiro') as
+    criadoPorRole: (isAdmin ? 'administrador' : isVenda ? 'venda' : isRecepcao ? 'recepcao' : 'armeiro') as
       | 'venda'
       | 'armeiro'
+      | 'recepcao'
       | 'administrador',
     createdAt: new Date().toISOString(),
   };
@@ -1102,7 +1145,7 @@ app.post('/api/store', requireAuth, requireRoles('venda', 'armeiro'), (req: Auth
   res.status(201).json({ product });
 });
 
-app.patch('/api/store/:id', requireAuth, requireRoles('venda', 'armeiro'), (req: AuthedRequest, res) => {
+app.patch('/api/store/:id', requireAuth, requireRoles('venda', 'armeiro', 'recepcao'), (req: AuthedRequest, res) => {
   const db = loadDb();
   const product = db.storeProducts.find((p) => p.id === req.params.id);
   if (!product) {
@@ -1110,22 +1153,24 @@ app.patch('/api/store/:id', requireAuth, requireRoles('venda', 'armeiro'), (req:
     return;
   }
   const actor = req.authUser!;
-  if (
-    !actor.roles.includes('administrador') &&
-    !actor.roles.includes('venda') &&
-    product.categoria !== 'Serviços de Armaria'
-  ) {
-    res.status(403).json({ error: 'Armeiro só pode editar serviços de armaria.' });
+  const canAnyCategory =
+    actor.roles.includes('administrador') ||
+    actor.roles.includes('venda') ||
+    actor.roles.includes('recepcao');
+  const isArmariaItem =
+    product.categoria === 'Serviços de Armaria' || product.categoria === 'Peças de Armaria';
+
+  if (!canAnyCategory && !isArmariaItem) {
+    res.status(403).json({ error: 'Armeiro só pode editar serviços e peças de armaria.' });
     return;
   }
 
   if (typeof req.body?.nome === 'string' && req.body.nome.trim()) product.nome = cleanStr(req.body.nome, 140);
-  if (
-    typeof req.body?.categoria === 'string' &&
-    VALID_STORE_CATS.includes(req.body.categoria as StoreCategory) &&
-    (actor.roles.includes('administrador') || actor.roles.includes('venda'))
-  ) {
-    product.categoria = req.body.categoria as StoreCategory;
+  if (typeof req.body?.categoria === 'string' && VALID_STORE_CATS.includes(req.body.categoria as StoreCategory)) {
+    const nextCat = req.body.categoria as StoreCategory;
+    if (canAnyCategory || nextCat === 'Serviços de Armaria' || nextCat === 'Peças de Armaria') {
+      product.categoria = nextCat;
+    }
   }
   if (typeof req.body?.calibreOuEspecificacao === 'string') {
     product.calibreOuEspecificacao = cleanStr(req.body.calibreOuEspecificacao, 80);
@@ -1139,7 +1184,13 @@ app.patch('/api/store/:id', requireAuth, requireRoles('venda', 'armeiro'), (req:
         : cleanNumber(req.body.precoPromocional, 0);
   }
   if (req.body?.estoque !== undefined) product.estoque = cleanNumber(req.body.estoque, 0, 100000);
-  if (typeof req.body?.destaque === 'boolean') product.destaque = req.body.destaque;
+  if (typeof req.body?.visivelNaLoja === 'boolean') {
+    product.visivelNaLoja = req.body.visivelNaLoja;
+    if (!req.body.visivelNaLoja) product.destaque = false;
+  }
+  if (typeof req.body?.destaque === 'boolean') {
+    product.destaque = product.visivelNaLoja === false ? false : req.body.destaque;
+  }
   if (Array.isArray(req.body?.formasPagamento)) {
     const nextPayments = req.body.formasPagamento.map((f: unknown) => cleanStr(f, 40)).filter(Boolean);
     if (nextPayments.length > 0) product.formasPagamento = nextPayments;
@@ -1151,7 +1202,7 @@ app.patch('/api/store/:id', requireAuth, requireRoles('venda', 'armeiro'), (req:
   res.json({ product });
 });
 
-app.delete('/api/store/:id', requireAuth, requireRoles('venda', 'armeiro'), (req: AuthedRequest, res) => {
+app.delete('/api/store/:id', requireAuth, requireRoles('venda', 'armeiro', 'recepcao'), (req: AuthedRequest, res) => {
   const db = loadDb();
   const product = db.storeProducts.find((p) => p.id === req.params.id);
   if (!product) {
@@ -1159,12 +1210,15 @@ app.delete('/api/store/:id', requireAuth, requireRoles('venda', 'armeiro'), (req
     return;
   }
   const actor = req.authUser!;
-  if (
-    !actor.roles.includes('administrador') &&
-    !actor.roles.includes('venda') &&
-    product.categoria !== 'Serviços de Armaria'
-  ) {
-    res.status(403).json({ error: 'Armeiro só pode remover serviços de armaria.' });
+  const canAnyCategory =
+    actor.roles.includes('administrador') ||
+    actor.roles.includes('venda') ||
+    actor.roles.includes('recepcao');
+  const isArmariaItem =
+    product.categoria === 'Serviços de Armaria' || product.categoria === 'Peças de Armaria';
+
+  if (!canAnyCategory && !isArmariaItem) {
+    res.status(403).json({ error: 'Armeiro só pode remover serviços e peças de armaria.' });
     return;
   }
   db.storeProducts = db.storeProducts.filter((p) => p.id !== req.params.id);
@@ -1384,6 +1438,7 @@ app.patch(
       return;
     }
     if (typeof req.body?.nome === 'string' && req.body.nome.trim()) item.nome = cleanStr(req.body.nome, 140);
+    if (typeof req.body?.categoria === 'string' && req.body.categoria.trim()) item.categoria = cleanStr(req.body.categoria, 60);
     if (req.body?.valorSocio !== undefined) item.valorSocio = cleanNumber(req.body.valorSocio, 0);
     if (req.body?.valorVisitante !== undefined) item.valorVisitante = cleanNumber(req.body.valorVisitante, 0);
     if (req.body?.valorConvidado !== undefined) item.valorConvidado = cleanNumber(req.body.valorConvidado, 0);
@@ -1532,7 +1587,7 @@ app.post('/api/comandas/:id/release', requireAuth, requireRoles('instrutor', 're
 app.post(
   '/api/comandas/:id/items',
   requireAuth,
-  requireRoles('instrutor', 'recepcao'),
+  requireRoles('instrutor', 'recepcao', 'armeiro'),
   (req: AuthedRequest, res) => {
     const db = loadDb();
     const comanda = db.comandas.find((c) => c.id === req.params.id);
@@ -1545,12 +1600,54 @@ app.post(
       return;
     }
     const actor = req.authUser!;
+    const canBypassInstructorLock = hasAnyRole(actor, ['recepcao', 'armeiro']);
     if (
       comanda.assignedInstructorId &&
       comanda.assignedInstructorId !== actor.id &&
-      !hasAnyRole(actor, ['recepcao'])
+      !canBypassInstructorLock
     ) {
       res.status(403).json({ error: 'Comanda atribuída a outro instrutor.' });
+      return;
+    }
+
+    const quantidade = Math.floor(cleanNumber(req.body?.quantidade, 1, 5000));
+    const storeProductId = typeof req.body?.storeProductId === 'string' ? req.body.storeProductId.trim() : '';
+
+    if (storeProductId) {
+      const product = db.storeProducts.find((p) => p.id === storeProductId);
+      if (!product) {
+        res.status(404).json({ error: 'Produto, peça ou serviço da loja/armaria não encontrado.' });
+        return;
+      }
+      const isService = product.categoria === 'Serviços de Armaria';
+      if (!isService && product.estoque < quantidade) {
+        res.status(400).json({ error: `Estoque insuficiente para ${product.nome} (disponível: ${product.estoque}).` });
+        return;
+      }
+      const valorUnitario =
+        product.precoPromocional && product.precoPromocional > 0 ? product.precoPromocional : product.preco;
+      const subtotal = Number((valorUnitario * quantidade).toFixed(2));
+      if (!isService) {
+        product.estoque = Math.max(0, product.estoque - quantidade);
+      }
+
+      comanda.items.push({
+        id: `cli-${crypto.randomUUID().slice(0, 8)}`,
+        consumptionItemId: '',
+        storeProductId: product.id,
+        sourceType: 'store',
+        nomeProduto: `${product.nome} (${product.categoria})`,
+        quantidade,
+        valorUnitario,
+        subtotal,
+        consumivel: !isService,
+        addedByUserId: actor.id,
+        addedByName: actor.nome,
+        addedAt: new Date().toISOString(),
+      });
+      comanda.total = Number(comanda.items.reduce((acc, l) => acc + l.subtotal, 0).toFixed(2));
+      saveDb(db);
+      res.status(201).json({ comanda, storeProduct: product });
       return;
     }
 
@@ -1559,7 +1656,6 @@ app.post(
       res.status(404).json({ error: 'Produto de consumo não encontrado.' });
       return;
     }
-    const quantidade = Math.floor(cleanNumber(req.body?.quantidade, 1, 5000));
     if (item.consumivel && item.estoque < quantidade) {
       res.status(400).json({ error: `Estoque insuficiente para ${item.nome} (disponível: ${item.estoque}).` });
       return;
@@ -1578,8 +1674,13 @@ app.post(
       item.estoque -= quantidade;
     }
 
-    // Auto-assign instructor if unclaimed and actor is instructor
-    if (!comanda.assignedInstructorId && actor.roles.includes('instrutor')) {
+    // Auto-assign instructor ONLY if unclaimed and actor is purely instructor (not armeiro/recepcao operating independently)
+    if (
+      !comanda.assignedInstructorId &&
+      actor.roles.includes('instrutor') &&
+      !actor.roles.includes('armeiro') &&
+      !actor.roles.includes('recepcao')
+    ) {
       comanda.assignedInstructorId = actor.id;
       comanda.assignedInstructorName = actor.nome;
       comanda.assignedAt = new Date().toISOString();
@@ -1589,6 +1690,7 @@ app.post(
     comanda.items.push({
       id: `cli-${crypto.randomUUID().slice(0, 8)}`,
       consumptionItemId: item.id,
+      sourceType: 'consumption',
       nomeProduto: item.nome,
       quantidade,
       valorUnitario,
@@ -1920,6 +2022,16 @@ app.get('/api/admin/mysql-script', requireAuth, requireRoles('administrador'), (
   }
   const content = fs.readFileSync(sqlFile, 'utf-8');
   res.json({ filename: 'casamata_mysql.sql', sql: content });
+});
+
+app.get('/api/admin/mysql-migration-script', requireAuth, requireRoles('administrador'), (_req, res) => {
+  const sqlFile = path.resolve(process.cwd(), 'database', 'migracao_permissoes_armaria_comandas.sql');
+  if (!fs.existsSync(sqlFile)) {
+    res.status(404).json({ error: 'Arquivo de migração SQL não encontrado.' });
+    return;
+  }
+  const content = fs.readFileSync(sqlFile, 'utf-8');
+  res.json({ filename: 'migracao_permissoes_armaria_comandas.sql', sql: content });
 });
 
 app.get('/api/admin/env-template', requireAuth, requireRoles('administrador'), (_req, res) => {

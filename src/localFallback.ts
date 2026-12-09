@@ -1033,7 +1033,7 @@ export async function handleStaticFallbackRequest<T>(
       instructors: db.instructors.filter((i) => !i.archived),
       courses: db.courses.filter((c) => !c.archived),
       calendarEvents: db.calendarEvents.filter((e) => !e.archived),
-      storeProducts: db.storeProducts,
+      storeProducts: db.storeProducts.filter((p) => p.visivelNaLoja !== false),
       mediaItems: db.mediaItems.filter((m) => !m.archived),
     } as T;
   }
@@ -1176,7 +1176,7 @@ export async function handleStaticFallbackRequest<T>(
     const user = getAuthedUser(db);
     const isAdmin = user.roles.includes('administrador');
     const canSeeUsers = hasAnyRole(user, ['recepcao', 'marketing', 'instrutor', 'armeiro']);
-    const canSeeAllComandas = hasAnyRole(user, ['recepcao']);
+    const canSeeAllComandas = hasAnyRole(user, ['recepcao', 'armeiro']);
     let comandas: Comanda[] = [];
     if (isAdmin || canSeeAllComandas) {
       comandas = db.comandas;
@@ -1186,7 +1186,9 @@ export async function handleStaticFallbackRequest<T>(
         const allowInstructor =
           user.roles.includes('instrutor') &&
           ((c.status === 'aberta' && !c.assignedInstructorId) || c.assignedInstructorId === user.id);
-        const allowFiliado = user.roles.includes('filiado') && c.filiadoId === user.id;
+        const allowFiliado =
+          user.roles.includes('filiado') &&
+          (c.filiadoId === user.id || c.linkedFiliadoId === user.id);
         if ((allowInstructor || allowFiliado) && !seen.has(c.id)) {
           seen.add(c.id);
           comandas.push(c);
@@ -1199,7 +1201,7 @@ export async function handleStaticFallbackRequest<T>(
       users: canSeeUsers ? db.users.map(toPublicUser) : [toPublicUser(user)],
       comandas,
       consumptionItems: hasAnyRole(user, ['instrutor', 'armeiro', 'recepcao']) ? db.consumptionItems : [],
-      storeProducts: hasAnyRole(user, ['venda', 'armeiro']) ? db.storeProducts : [],
+      storeProducts: hasAnyRole(user, ['venda', 'armeiro', 'recepcao']) ? db.storeProducts : [],
       calendarEvents: db.calendarEvents,
       courses: db.courses,
       courseEnrollments: hasAnyRole(user, ['marketing', 'recepcao']) ? db.courseEnrollments : [],
@@ -1246,10 +1248,21 @@ export async function handleStaticFallbackRequest<T>(
     return { settings: db.settings } as T;
   }
 
+  if (method === 'PATCH' && path === '/api/settings/instructors-header') {
+    const actor = getAuthedUser(db);
+    if (!hasAnyRole(actor, ['instrutor'])) throw new Error('Sem permissão para editar o Corpo Técnico.');
+    if (typeof body.instructorsEyebrow === 'string') db.settings.instructorsEyebrow = body.instructorsEyebrow.trim();
+    if (typeof body.instructorsTitle === 'string') db.settings.instructorsTitle = body.instructorsTitle.trim();
+    if (typeof body.instructorsSubtitle === 'string') db.settings.instructorsSubtitle = body.instructorsSubtitle.trim();
+    db.settings.updatedAt = new Date().toISOString();
+    saveStaticDb(db);
+    return { settings: db.settings } as T;
+  }
+
   // INSTRUCTORS
   if (method === 'POST' && path === '/api/instructors') {
     const actor = getAuthedUser(db);
-    if (!actor.roles.includes('administrador')) throw new Error('Apenas administradores podem gerenciar instrutores.');
+    if (!hasAnyRole(actor, ['instrutor'])) throw new Error('Sem permissão para gerenciar instrutores.');
     const instructor: Instructor = {
       id: makeId('inst'),
       nome: String(body.nome || '').trim(),
@@ -1267,7 +1280,7 @@ export async function handleStaticFallbackRequest<T>(
 
   if (method === 'PATCH' && path.startsWith('/api/instructors/')) {
     const actor = getAuthedUser(db);
-    if (!actor.roles.includes('administrador')) throw new Error('Apenas administradores podem gerenciar instrutores.');
+    if (!hasAnyRole(actor, ['instrutor'])) throw new Error('Sem permissão para gerenciar instrutores.');
     const id = path.slice('/api/instructors/'.length);
     const inst = db.instructors.find((i) => i.id === id);
     if (!inst) throw new Error('Instrutor não encontrado.');
@@ -1328,11 +1341,17 @@ export async function handleStaticFallbackRequest<T>(
   }
 
   if (method === 'PATCH' && path.startsWith('/api/users/')) {
-    getAuthedUser(db);
+    const actor = getAuthedUser(db);
+    const isAdmin = actor.roles.includes('administrador');
+    if (!hasAnyRole(actor, ['recepcao'])) throw new Error('Sem permissão para alterar usuário.');
     const id = path.slice('/api/users/'.length);
     const target = db.users.find((u) => u.id === id);
     if (!target) throw new Error('Usuário não encontrado.');
+    if (!isAdmin && (!target.roles.includes('filiado') || target.roles.includes('administrador'))) {
+      throw new Error('Recepção só pode alterar dados cadastrais de filiados.');
+    }
     if (typeof body.nome === 'string' && body.nome.trim()) target.nome = body.nome.trim();
+    if (typeof body.email === 'string' && body.email.trim()) target.email = body.email.trim().toLowerCase();
     if (typeof body.cpf === 'string' && body.cpf.trim()) {
       const digits = body.cpf.replace(/\D/g, '').slice(0, 11);
       if (digits.length !== 11) throw new Error('CPF inválido. Use xxx.xxx.xxx-xx.');
@@ -1351,8 +1370,11 @@ export async function handleStaticFallbackRequest<T>(
                 ? `(${d.slice(0, 2)}) ${d.slice(2, 3)} ${d.slice(3)}`
                 : `(${d.slice(0, 2)}) ${d.slice(2, 3)} ${d.slice(3, 7)}-${d.slice(7, 11)}`;
     }
-    if (typeof body.ativo === 'boolean') target.ativo = body.ativo;
-    if (Array.isArray(body.roles) && body.roles.length > 0) target.roles = body.roles as UserRole[];
+    if (typeof body.numeroFiliacao === 'string') target.numeroFiliacao = body.numeroFiliacao.trim() || undefined;
+    if (typeof body.crNumero === 'string') target.crNumero = body.crNumero.trim() || undefined;
+    if (typeof body.crValidade === 'string') target.crValidade = body.crValidade.trim() || undefined;
+    if (isAdmin && typeof body.ativo === 'boolean') target.ativo = body.ativo;
+    if (isAdmin && Array.isArray(body.roles) && body.roles.length > 0) target.roles = body.roles as UserRole[];
     if (typeof body.newPassword === 'string' && body.newPassword.length >= 6) {
       target.passwordHash = await hashLocalPassword(body.newPassword);
     }
@@ -1525,20 +1547,36 @@ export async function handleStaticFallbackRequest<T>(
 
   // STORE
   if (method === 'POST' && path === '/api/store') {
-    getAuthedUser(db);
+    const actor = getAuthedUser(db);
+    const canAnyCategory =
+      actor.roles.includes('administrador') ||
+      actor.roles.includes('venda') ||
+      actor.roles.includes('recepcao');
+    let categoria = (body.categoria as StoreCategory) || 'Equipamentos';
+    if (!canAnyCategory && actor.roles.includes('armeiro')) {
+      categoria = body.categoria === 'Peças de Armaria' ? 'Peças de Armaria' : 'Serviços de Armaria';
+    }
+    const visivelNaLoja = body.visivelNaLoja === undefined ? true : Boolean(body.visivelNaLoja);
     const product: StoreProduct = {
       id: makeId('prd'),
       nome: String(body.nome || '').trim(),
-      categoria: (body.categoria as StoreCategory) || 'Equipamentos',
+      categoria,
       descricao: String(body.descricao || ''),
       preco: Number(body.preco) || 0,
       precoPromocional: body.precoPromocional ? Number(body.precoPromocional) : undefined,
       fotoUrl: String(body.fotoUrl || '/src/assets/images/loja_equipamentos_taticos_1796825527263.jpg'),
       formasPagamento: Array.isArray(body.formasPagamento) ? (body.formasPagamento as string[]) : ['PIX', 'Cartão'],
-      estoque: Number(body.estoque) || 1,
-      destaque: Boolean(body.destaque),
+      estoque: Number(body.estoque) || 0,
+      destaque: visivelNaLoja ? Boolean(body.destaque) : false,
+      visivelNaLoja,
       calibreOuEspecificacao: String(body.calibreOuEspecificacao || ''),
-      criadoPorRole: 'administrador',
+      criadoPorRole: actor.roles.includes('administrador')
+        ? 'administrador'
+        : actor.roles.includes('venda')
+          ? 'venda'
+          : actor.roles.includes('recepcao')
+            ? 'recepcao'
+            : 'armeiro',
       createdAt: new Date().toISOString(),
     };
     db.storeProducts.unshift(product);
@@ -1551,19 +1589,21 @@ export async function handleStaticFallbackRequest<T>(
     const id = path.slice('/api/store/'.length);
     const product = db.storeProducts.find((p) => p.id === id);
     if (!product) throw new Error('Item não encontrado.');
-    if (
-      !actor.roles.includes('administrador') &&
-      !actor.roles.includes('venda') &&
-      product.categoria !== 'Serviços de Armaria'
-    ) {
-      throw new Error('Armeiro só pode editar serviços de armaria.');
+    const canAnyCategory =
+      actor.roles.includes('administrador') ||
+      actor.roles.includes('venda') ||
+      actor.roles.includes('recepcao');
+    const isArmariaItem =
+      product.categoria === 'Serviços de Armaria' || product.categoria === 'Peças de Armaria';
+    if (!canAnyCategory && !isArmariaItem) {
+      throw new Error('Armeiro só pode editar serviços e peças de armaria.');
     }
     if (typeof body.nome === 'string' && body.nome.trim()) product.nome = body.nome.trim();
-    if (
-      typeof body.categoria === 'string' &&
-      (actor.roles.includes('administrador') || actor.roles.includes('venda'))
-    ) {
-      product.categoria = body.categoria as StoreCategory;
+    if (typeof body.categoria === 'string') {
+      const nextCat = body.categoria as StoreCategory;
+      if (canAnyCategory || nextCat === 'Serviços de Armaria' || nextCat === 'Peças de Armaria') {
+        product.categoria = nextCat;
+      }
     }
     if (typeof body.calibreOuEspecificacao === 'string') {
       product.calibreOuEspecificacao = body.calibreOuEspecificacao;
@@ -1577,7 +1617,13 @@ export async function handleStaticFallbackRequest<T>(
           : Number(body.precoPromocional);
     }
     if (body.estoque !== undefined) product.estoque = Number(body.estoque) || 0;
-    if (typeof body.destaque === 'boolean') product.destaque = body.destaque;
+    if (typeof body.visivelNaLoja === 'boolean') {
+      product.visivelNaLoja = body.visivelNaLoja;
+      if (!body.visivelNaLoja) product.destaque = false;
+    }
+    if (typeof body.destaque === 'boolean') {
+      product.destaque = product.visivelNaLoja === false ? false : body.destaque;
+    }
     if (Array.isArray(body.formasPagamento) && body.formasPagamento.length > 0) {
       product.formasPagamento = body.formasPagamento as string[];
     }
@@ -1611,6 +1657,22 @@ export async function handleStaticFallbackRequest<T>(
       createdBy: actor.nome,
     };
     db.consumptionItems.unshift(item);
+    saveStaticDb(db);
+    return { item } as T;
+  }
+
+  if (method === 'PATCH' && path.startsWith('/api/consumption-items/')) {
+    getAuthedUser(db);
+    const id = path.slice('/api/consumption-items/'.length);
+    const item = db.consumptionItems.find((i) => i.id === id);
+    if (!item) throw new Error('Item de consumo não encontrado.');
+    if (typeof body.nome === 'string' && body.nome.trim()) item.nome = body.nome.trim();
+    if (typeof body.categoria === 'string' && body.categoria.trim()) item.categoria = body.categoria.trim();
+    if (body.valorSocio !== undefined) item.valorSocio = Number(body.valorSocio) || 0;
+    if (body.valorVisitante !== undefined) item.valorVisitante = Number(body.valorVisitante) || 0;
+    if (body.valorConvidado !== undefined) item.valorConvidado = Number(body.valorConvidado) || 0;
+    if (body.estoque !== undefined) item.estoque = Number(body.estoque) || 0;
+    if (typeof body.consumivel === 'boolean') item.consumivel = body.consumivel;
     saveStaticDb(db);
     return { item } as T;
   }
@@ -1668,30 +1730,57 @@ export async function handleStaticFallbackRequest<T>(
       comanda.assignedInstructorName = undefined;
       comanda.assignedAt = undefined;
     } else if (action === 'items') {
-      const item = db.consumptionItems.find((i) => i.id === body.consumptionItemId);
-      if (!item) throw new Error('Produto de consumo não encontrado.');
       const quantidade = Math.max(1, Math.floor(Number(body.quantidade) || 1));
-      const valorUnitario =
-        comanda.clientType === 'filiado'
-          ? item.valorSocio
-          : comanda.clientType === 'convidado'
-            ? item.valorConvidado
-            : item.valorVisitante;
-      const subtotal = Number((valorUnitario * quantidade).toFixed(2));
-      if (item.consumivel) item.estoque = Math.max(0, item.estoque - quantidade);
-      comanda.items.push({
-        id: makeId('cli'),
-        consumptionItemId: item.id,
-        nomeProduto: item.nome,
-        quantidade,
-        valorUnitario,
-        subtotal,
-        consumivel: item.consumivel,
-        addedByUserId: actor.id,
-        addedByName: actor.nome,
-        addedAt: new Date().toISOString(),
-      });
-      comanda.total = Number(comanda.items.reduce((acc, l) => acc + l.subtotal, 0).toFixed(2));
+      const storeProductId = typeof body.storeProductId === 'string' ? body.storeProductId.trim() : '';
+      if (storeProductId) {
+        const product = db.storeProducts.find((p) => p.id === storeProductId);
+        if (!product) throw new Error('Produto, peça ou serviço não encontrado.');
+        const isService = product.categoria === 'Serviços de Armaria';
+        const valorUnitario =
+          product.precoPromocional && product.precoPromocional > 0 ? product.precoPromocional : product.preco;
+        const subtotal = Number((valorUnitario * quantidade).toFixed(2));
+        if (!isService) product.estoque = Math.max(0, product.estoque - quantidade);
+        comanda.items.push({
+          id: makeId('cli'),
+          consumptionItemId: '',
+          storeProductId: product.id,
+          sourceType: 'store',
+          nomeProduto: `${product.nome} (${product.categoria})`,
+          quantidade,
+          valorUnitario,
+          subtotal,
+          consumivel: !isService,
+          addedByUserId: actor.id,
+          addedByName: actor.nome,
+          addedAt: new Date().toISOString(),
+        });
+        comanda.total = Number(comanda.items.reduce((acc, l) => acc + l.subtotal, 0).toFixed(2));
+      } else {
+        const item = db.consumptionItems.find((i) => i.id === body.consumptionItemId);
+        if (!item) throw new Error('Produto de consumo não encontrado.');
+        const valorUnitario =
+          comanda.clientType === 'filiado'
+            ? item.valorSocio
+            : comanda.clientType === 'convidado'
+              ? item.valorConvidado
+              : item.valorVisitante;
+        const subtotal = Number((valorUnitario * quantidade).toFixed(2));
+        if (item.consumivel) item.estoque = Math.max(0, item.estoque - quantidade);
+        comanda.items.push({
+          id: makeId('cli'),
+          consumptionItemId: item.id,
+          sourceType: 'consumption',
+          nomeProduto: item.nome,
+          quantidade,
+          valorUnitario,
+          subtotal,
+          consumivel: item.consumivel,
+          addedByUserId: actor.id,
+          addedByName: actor.nome,
+          addedAt: new Date().toISOString(),
+        });
+        comanda.total = Number(comanda.items.reduce((acc, l) => acc + l.subtotal, 0).toFixed(2));
+      }
     } else if (action === 'close') {
       comanda.status = 'fechada';
       comanda.closedAt = new Date().toISOString();

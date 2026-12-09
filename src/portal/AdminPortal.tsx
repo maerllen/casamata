@@ -124,18 +124,28 @@ export function AdminPortal({
     ];
     if (hasRole('administrador')) {
       list.push({ id: 'conteudo', label: 'Site, Infra & Instrutores', icon: Globe });
+    } else if (hasRole('instrutor')) {
+      list.push({ id: 'conteudo', label: 'Corpo Técnico Casamata', icon: Globe });
     }
     if (hasRole('recepcao', 'instrutor', 'armeiro', 'filiado')) {
-      list.push({ id: 'comandas', label: 'Comandas & Consumo', icon: ClipboardList });
+      list.push({
+        id: 'comandas',
+        label: !hasRole('recepcao', 'instrutor', 'armeiro') ? 'Meu Perfil & Comandas' : 'Comandas & Consumo',
+        icon: ClipboardList,
+      });
     }
     if (hasRole('filiado', 'recepcao', 'instrutor', 'marketing')) {
       list.push({ id: 'filiado', label: 'Filiado, Provas & Chamados', icon: Award });
     }
     if (hasRole('armeiro')) {
-      list.push({ id: 'armaria', label: 'Armaria & Armas', icon: Wrench });
+      list.push({ id: 'armaria', label: 'Armaria & Estoque de Peças', icon: Wrench });
     }
-    if (hasRole('venda')) {
-      list.push({ id: 'loja', label: 'Loja Virtual (Vendas)', icon: ShoppingBag });
+    if (hasRole('venda', 'recepcao')) {
+      list.push({
+        id: 'loja',
+        label: hasRole('venda') ? 'Loja Virtual (Vendas)' : 'Produtos Loja & Armaria',
+        icon: ShoppingBag,
+      });
     }
     if (hasRole('marketing')) {
       list.push({ id: 'temas', label: 'Temas & Lobo Mascote', icon: Palette });
@@ -146,7 +156,11 @@ export function AdminPortal({
     if (hasRole('administrador', 'recepcao', 'marketing')) {
       list.push({
         id: 'usuarios',
-        label: hasRole('administrador') ? 'Usuários & Perfis' : 'Cadastro de Filiados',
+        label: hasRole('administrador')
+          ? 'Usuários & Perfis'
+          : hasRole('recepcao')
+            ? 'Filiados (Cadastro & Edição)'
+            : 'Cadastro de Filiados',
         icon: Users,
       });
     }
@@ -312,6 +326,30 @@ export function AdminPortal({
                     <button
                       type="button"
                       onClick={async () => {
+                        const res = await apiRequest<{ filename: string; sql: string }>('/api/admin/mysql-migration-script');
+                        const blob = new Blob([res.sql], { type: 'application/sql;charset=utf-8' });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = res.filename;
+                        document.body.appendChild(a);
+                        a.click();
+                        document.body.removeChild(a);
+                        URL.revokeObjectURL(url);
+                      }}
+                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-semibold border cursor-pointer whitespace-nowrap"
+                      style={{
+                        borderColor: theme.accent,
+                        backgroundColor: theme.surfaceBg,
+                        color: theme.accent,
+                      }}
+                    >
+                      <Database className="w-4 h-4" />
+                      Baixar Migração SQL (.sql)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
                         const res = await apiRequest<{ filename: string; content: string }>('/api/admin/env-template');
                         const blob = new Blob([res.content], { type: 'text/plain;charset=utf-8' });
                         const url = URL.createObjectURL(blob);
@@ -452,11 +490,12 @@ export function AdminPortal({
             </div>
           )}
 
-          {safeSection === 'conteudo' && hasRole('administrador') && (
+          {safeSection === 'conteudo' && hasRole('administrador', 'instrutor') && (
             <SiteContentAdminModule
               theme={theme}
               settings={data.settings}
               instructors={data.instructors}
+              instructorOnlyMode={!hasRole('administrador')}
               onRefresh={onRefresh}
             />
           )}
@@ -469,6 +508,7 @@ export function AdminPortal({
               users={data.users}
               comandas={data.comandas}
               consumptionItems={data.consumptionItems}
+              storeProducts={data.storeProducts}
               onRefresh={onRefresh}
             />
           )}
@@ -532,6 +572,7 @@ export function AdminPortal({
             <UsersAccessPanel
               theme={theme}
               isAdmin={hasRole('administrador')}
+              canEditFiliados={hasRole('administrador', 'recepcao')}
               currentUserId={realUser.id}
               users={data.users}
               onRefresh={onRefresh}

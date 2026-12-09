@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowRight, CalendarClock, ClipboardCheck, Pencil, Plus, Trash2, Wrench } from 'lucide-react';
+import { ArrowRight, CalendarClock, ClipboardCheck, Eye, EyeOff, Package, Pencil, Plus, Trash2, Wrench } from 'lucide-react';
 import { apiRequest, formatCpf, formatCurrency, formatDateBR } from '../api';
 import type { ThemeConfig } from '../themes';
 import type {
@@ -39,13 +39,14 @@ export function ArmariaModule({
   storeProducts,
   onRefresh,
 }: ArmariaModuleProps) {
-  const [tab, setTab] = useState<'ordens' | 'nova-entrada' | 'agendamentos' | 'servicos-loja'>('ordens');
+  const [tab, setTab] = useState<'ordens' | 'nova-entrada' | 'agendamentos' | 'servicos-loja' | 'pecas'>('ordens');
   const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [moveNote, setMoveNote] = useState<Record<string, string>>({});
   const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
 
   const [editingOrderId, setEditingOrderId] = useState<string | null>(null);
   const [editingServiceId, setEditingServiceId] = useState<string | null>(null);
+  const [editingPartId, setEditingPartId] = useState<string | null>(null);
   const [editingScheduleId, setEditingScheduleId] = useState<string | null>(null);
 
   const defaultEntryForm = () => ({
@@ -76,8 +77,22 @@ export function ArmariaModule({
     calibreOuEspecificacao: '',
     fotoUrl: DEFAULT_SERVICE_IMAGE,
     formasPagamento: ['PIX', 'Cartão até 3x', 'Débito', 'Dinheiro'],
+    visivelNaLoja: true,
   });
   const [serviceForm, setServiceForm] = useState(defaultServiceForm);
+
+  const defaultPartForm = () => ({
+    nome: '',
+    descricao: '',
+    preco: '',
+    precoPromocional: '',
+    estoque: '10',
+    calibreOuEspecificacao: '',
+    fotoUrl: DEFAULT_SERVICE_IMAGE,
+    formasPagamento: ['PIX', 'Cartão até 6x', 'Débito', 'Dinheiro'],
+    visivelNaLoja: false,
+  });
+  const [partForm, setPartForm] = useState(defaultPartForm);
 
   const [scheduleEditForm, setScheduleEditForm] = useState({
     servicoDesejado: '',
@@ -90,6 +105,7 @@ export function ArmariaModule({
   });
 
   const gunsmithServices = storeProducts.filter((p) => p.categoria === 'Serviços de Armaria');
+  const gunsmithParts = storeProducts.filter((p) => p.categoria === 'Peças de Armaria');
 
   const toggleServicePayment = (p: string) => {
     setServiceForm((prev) => {
@@ -282,10 +298,71 @@ export function ArmariaModule({
         setEditingServiceId(null);
         setServiceForm(defaultServiceForm());
       }
+      if (editingPartId === id) {
+        setEditingPartId(null);
+        setPartForm(defaultPartForm());
+      }
       await onRefresh();
-      setMsg({ type: 'ok', text: 'Serviço de Armaria removido.' });
+      setMsg({ type: 'ok', text: 'Item removido da Armaria.' });
     } catch (err) {
-      setMsg({ type: 'err', text: err instanceof Error ? err.message : 'Erro ao remover serviço.' });
+      setMsg({ type: 'err', text: err instanceof Error ? err.message : 'Erro ao remover item.' });
+    }
+  };
+
+  const handleSavePart = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMsg(null);
+    const payload = {
+      ...partForm,
+      categoria: 'Peças de Armaria',
+      preco: Number(partForm.preco) || 0,
+      precoPromocional: partForm.precoPromocional ? Number(partForm.precoPromocional) : '',
+      estoque: Number(partForm.estoque) || 0,
+    };
+    try {
+      if (editingPartId) {
+        await apiRequest(`/api/store/${editingPartId}`, {
+          method: 'PATCH',
+          body: payload,
+        });
+        setEditingPartId(null);
+        setMsg({ type: 'ok', text: 'Peça de Armaria atualizada no estoque.' });
+      } else {
+        await apiRequest('/api/store', {
+          method: 'POST',
+          body: payload,
+        });
+        setMsg({
+          type: 'ok',
+          text: partForm.visivelNaLoja
+            ? 'Peça cadastrada no estoque da Armaria e publicada na Loja Virtual.'
+            : 'Peça cadastrada apenas para uso interno da Armaria (oculta na Loja Virtual).',
+        });
+      }
+      await onRefresh();
+      setPartForm(defaultPartForm());
+    } catch (err) {
+      setMsg({ type: 'err', text: err instanceof Error ? err.message : 'Erro ao salvar peça.' });
+    }
+  };
+
+  const handleToggleStoreVisibility = async (item: StoreProduct) => {
+    setMsg(null);
+    const nextVisible = item.visivelNaLoja === false;
+    try {
+      await apiRequest(`/api/store/${item.id}`, {
+        method: 'PATCH',
+        body: { visivelNaLoja: nextVisible },
+      });
+      await onRefresh();
+      setMsg({
+        type: 'ok',
+        text: nextVisible
+          ? `"${item.nome}" agora está visível na Loja Virtual pública.`
+          : `"${item.nome}" definido apenas para uso interno na Armaria.`,
+      });
+    } catch (err) {
+      setMsg({ type: 'err', text: err instanceof Error ? err.message : 'Erro ao alterar visibilidade.' });
     }
   };
 
@@ -320,7 +397,8 @@ export function ArmariaModule({
           { id: 'ordens', label: `Entrada / Movimentação / Saída (${orders.length})`, icon: ClipboardCheck },
           { id: 'nova-entrada', label: editingOrderId ? 'Editando Ordem de Arma' : 'Nova Entrada de Arma', icon: editingOrderId ? Pencil : Plus },
           { id: 'agendamentos', label: `Agendamentos & Orçamentos (${schedules.length})`, icon: CalendarClock },
-          { id: 'servicos-loja', label: `Serviços na Loja (${gunsmithServices.length})`, icon: Wrench },
+          { id: 'servicos-loja', label: `Serviços de Armaria (${gunsmithServices.length})`, icon: Wrench },
+          { id: 'pecas', label: `Estoque de Peças (${gunsmithParts.length})`, icon: Package },
         ].map((t) => {
           const Icon = t.icon;
           return (
@@ -1048,12 +1126,22 @@ export function ArmariaModule({
                 style={{ borderColor: theme.surfaceBorder }}
               />
             </div>
+
+            <label className="flex items-center gap-2 text-xs cursor-pointer">
+              <input
+                type="checkbox"
+                checked={serviceForm.visivelNaLoja}
+                onChange={(e) => setServiceForm({ ...serviceForm, visivelNaLoja: e.target.checked })}
+              />
+              <span>Exibir este serviço na Loja Virtual pública (desmarque para uso apenas na bancada/comandas)</span>
+            </label>
+
             <button
               type="submit"
               className="w-full py-2.5 rounded-lg text-xs font-semibold text-white cursor-pointer"
               style={{ backgroundColor: theme.accent }}
             >
-              {editingServiceId ? 'Salvar Alterações do Serviço' : 'Cadastrar Serviço na Loja Virtual'}
+              {editingServiceId ? 'Salvar Alterações do Serviço' : 'Cadastrar Serviço de Armaria'}
             </button>
           </form>
 
@@ -1073,7 +1161,18 @@ export function ArmariaModule({
                     style={{ borderColor: theme.surfaceBorder }}
                   />
                   <div className="min-w-0">
-                    <h4 className="font-semibold text-sm" style={{ color: theme.textPrimary }}>{srv.nome}</h4>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <h4 className="font-semibold text-sm" style={{ color: theme.textPrimary }}>{srv.nome}</h4>
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
+                          srv.visivelNaLoja === false
+                            ? 'bg-amber-500/20 text-amber-600 dark:text-amber-300'
+                            : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                        }`}
+                      >
+                        {srv.visivelNaLoja === false ? 'Uso Interno' : 'Loja Virtual'}
+                      </span>
+                    </div>
                     {srv.calibreOuEspecificacao && (
                       <div className="text-[11px] font-medium" style={{ color: theme.textMuted }}>
                         {srv.calibreOuEspecificacao}
@@ -1090,6 +1189,15 @@ export function ArmariaModule({
                 <div className="flex items-center gap-1 shrink-0">
                   <button
                     type="button"
+                    onClick={() => handleToggleStoreVisibility(srv)}
+                    title={srv.visivelNaLoja === false ? 'Tornar visível na Loja Virtual' : 'Ocultar da Loja Virtual (uso interno)'}
+                    className="p-1.5 rounded hover:bg-white/10 cursor-pointer"
+                    style={{ color: theme.textMuted }}
+                  >
+                    {srv.visivelNaLoja === false ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => {
                       setEditingServiceId(srv.id);
                       setServiceForm({
@@ -1100,6 +1208,7 @@ export function ArmariaModule({
                         calibreOuEspecificacao: srv.calibreOuEspecificacao || '',
                         fotoUrl: srv.fotoUrl || DEFAULT_SERVICE_IMAGE,
                         formasPagamento: srv.formasPagamento?.length ? srv.formasPagamento : ['PIX'],
+                        visivelNaLoja: srv.visivelNaLoja !== false,
                       });
                     }}
                     title="Editar serviço e imagem"
@@ -1139,6 +1248,250 @@ export function ArmariaModule({
                 </div>
               </div>
             ))}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 5: ESTOQUE DE PEÇAS DA ARMARIA (LOJA VIRTUAL OU USO INTERNO) */}
+      {tab === 'pecas' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <form
+            onSubmit={handleSavePart}
+            className="lg:col-span-5 rounded-xl border p-5 space-y-3.5 h-fit"
+            style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder }}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-display text-2xl font-bold" style={{ color: theme.textPrimary }}>
+                {editingPartId ? 'Editar Peça do Estoque' : 'Cadastrar Peça na Armaria'}
+              </h3>
+              {editingPartId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingPartId(null);
+                    setPartForm(defaultPartForm());
+                  }}
+                  className="text-xs font-semibold hover:underline cursor-pointer"
+                  style={{ color: theme.textMuted }}
+                >
+                  Cancelar edição
+                </button>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold mb-1">Nome da Peça *</label>
+              <input
+                required
+                value={partForm.nome}
+                onChange={(e) => setPartForm({ ...partForm, nome: e.target.value })}
+                placeholder="Ex: Mola Recuperadora 15lbs / Percussor Glock Gen5"
+                className="w-full px-3 py-2 text-sm rounded-lg border bg-transparent"
+                style={{ borderColor: theme.surfaceBorder }}
+              />
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="block text-xs font-semibold mb-1">Valor (R$) *</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min={0}
+                  required
+                  value={partForm.preco}
+                  onChange={(e) => setPartForm({ ...partForm, preco: e.target.value })}
+                  className="w-full px-2.5 py-2 text-sm rounded-lg border bg-transparent font-mono-num"
+                  style={{ borderColor: theme.surfaceBorder }}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Estoque *</label>
+                <input
+                  type="number"
+                  min={0}
+                  required
+                  value={partForm.estoque}
+                  onChange={(e) => setPartForm({ ...partForm, estoque: e.target.value })}
+                  className="w-full px-2.5 py-2 text-sm rounded-lg border bg-transparent font-mono-num"
+                  style={{ borderColor: theme.surfaceBorder }}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Compatibilidade</label>
+                <input
+                  value={partForm.calibreOuEspecificacao}
+                  onChange={(e) => setPartForm({ ...partForm, calibreOuEspecificacao: e.target.value })}
+                  placeholder="Ex: Taurus G3 / 9mm"
+                  className="w-full px-2.5 py-2 text-sm rounded-lg border bg-transparent"
+                  style={{ borderColor: theme.surfaceBorder }}
+                />
+              </div>
+            </div>
+
+            <ImageField
+              label="Foto da Peça"
+              value={partForm.fotoUrl}
+              onChange={(url) => setPartForm({ ...partForm, fotoUrl: url })}
+              theme={theme}
+            />
+
+            <div>
+              <label className="block text-xs font-semibold mb-1">Descrição Técnica / Código</label>
+              <textarea
+                rows={2}
+                value={partForm.descricao}
+                onChange={(e) => setPartForm({ ...partForm, descricao: e.target.value })}
+                placeholder="Especificações técnicas, fornecedor ou observações de bancada..."
+                className="w-full px-3 py-2 text-sm rounded-lg border bg-transparent"
+                style={{ borderColor: theme.surfaceBorder }}
+              />
+            </div>
+
+            <div className="p-3 rounded-lg border space-y-1.5" style={{ borderColor: theme.surfaceBorder }}>
+              <div className="text-xs font-semibold">Destino da Peça</div>
+              <label className="flex items-center gap-2 text-xs cursor-pointer">
+                <input
+                  type="radio"
+                  name="partVisibility"
+                  checked={!partForm.visivelNaLoja}
+                  onChange={() => setPartForm({ ...partForm, visivelNaLoja: false })}
+                />
+                <span>Apenas para uso interno na Armaria (não aparece na Loja Virtual)</span>
+              </label>
+              <label className="flex items-center gap-2 text-xs cursor-pointer">
+                <input
+                  type="radio"
+                  name="partVisibility"
+                  checked={partForm.visivelNaLoja}
+                  onChange={() => setPartForm({ ...partForm, visivelNaLoja: true })}
+                />
+                <span>Visível também na Loja Virtual pública</span>
+              </label>
+            </div>
+
+            <button
+              type="submit"
+              className="w-full py-2.5 rounded-lg text-xs font-semibold text-white cursor-pointer"
+              style={{ backgroundColor: theme.accent }}
+            >
+              {editingPartId ? 'Salvar Alterações da Peça' : 'Salvar Peça no Estoque'}
+            </button>
+          </form>
+
+          <div className="lg:col-span-7 space-y-3">
+            {gunsmithParts.length === 0 ? (
+              <div
+                className="rounded-xl border p-8 text-center text-sm"
+                style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder, color: theme.textMuted }}
+              >
+                Nenhuma peça cadastrada ainda. Cadastre peças para controle de bancada ou venda na Loja Virtual.
+              </div>
+            ) : (
+              gunsmithParts.map((part) => (
+                <div
+                  key={part.id}
+                  className="rounded-xl border p-4 flex items-start justify-between gap-4"
+                  style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder }}
+                >
+                  <div className="flex items-start gap-3 min-w-0 flex-1">
+                    <img
+                      src={part.fotoUrl}
+                      alt={part.nome}
+                      referrerPolicy="no-referrer"
+                      className="w-16 h-14 rounded-lg object-cover shrink-0 border"
+                      style={{ borderColor: theme.surfaceBorder }}
+                    />
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <h4 className="font-semibold text-sm" style={{ color: theme.textPrimary }}>{part.nome}</h4>
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
+                            part.visivelNaLoja === false
+                              ? 'bg-amber-500/20 text-amber-600 dark:text-amber-300'
+                              : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                          }`}
+                        >
+                          {part.visivelNaLoja === false ? 'Apenas Armaria' : 'Visível na Loja'}
+                        </span>
+                      </div>
+                      <div className="text-[11px] font-mono-num mt-0.5" style={{ color: theme.textMuted }}>
+                        Estoque: <strong style={{ color: theme.textPrimary }}>{part.estoque} un.</strong>
+                        {part.calibreOuEspecificacao ? ` · ${part.calibreOuEspecificacao}` : ''}
+                      </div>
+                      {part.descricao && (
+                        <p className="text-xs mt-0.5 line-clamp-2" style={{ color: theme.textMuted }}>{part.descricao}</p>
+                      )}
+                      <div className="font-mono-num text-sm font-bold mt-1" style={{ color: theme.accent }}>
+                        {formatCurrency(part.preco)}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleStoreVisibility(part)}
+                      title={part.visivelNaLoja === false ? 'Publicar na Loja Virtual' : 'Restringir ao uso interno da Armaria'}
+                      className="p-1.5 rounded hover:bg-white/10 cursor-pointer"
+                      style={{ color: theme.textMuted }}
+                    >
+                      {part.visivelNaLoja === false ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingPartId(part.id);
+                        setPartForm({
+                          nome: part.nome,
+                          descricao: part.descricao,
+                          preco: String(part.preco),
+                          precoPromocional: part.precoPromocional ? String(part.precoPromocional) : '',
+                          estoque: String(part.estoque),
+                          calibreOuEspecificacao: part.calibreOuEspecificacao || '',
+                          fotoUrl: part.fotoUrl || DEFAULT_SERVICE_IMAGE,
+                          formasPagamento: part.formasPagamento?.length ? part.formasPagamento : ['PIX'],
+                          visivelNaLoja: part.visivelNaLoja !== false,
+                        });
+                      }}
+                      title="Editar peça e imagem"
+                      className="p-1.5 rounded hover:bg-white/10 cursor-pointer"
+                      style={{ color: theme.textPrimary }}
+                    >
+                      <Pencil className="w-4 h-4" />
+                    </button>
+                    {confirmDeleteKey === `part-${part.id}` ? (
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteService(part.id)}
+                          className="px-2 py-1 rounded text-[11px] font-semibold bg-red-600 text-white cursor-pointer"
+                        >
+                          Confirmar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteKey(null)}
+                          className="px-2 py-1 rounded text-[11px] border cursor-pointer"
+                          style={{ borderColor: theme.surfaceBorder }}
+                        >
+                          Cancelar
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteKey(`part-${part.id}`)}
+                        aria-label="Excluir peça"
+                        className="p-1.5 text-red-500 hover:bg-red-500/10 rounded cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))
+            )}
           </div>
         </div>
       )}

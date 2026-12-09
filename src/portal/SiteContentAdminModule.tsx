@@ -29,16 +29,24 @@ export function SiteContentAdminModule({
   theme,
   settings,
   instructors,
+  instructorOnlyMode = false,
   onRefresh,
 }: {
   theme: ThemeConfig;
   settings: SiteSettings;
   instructors: Instructor[];
+  instructorOnlyMode?: boolean;
   onRefresh: () => Promise<void>;
 }) {
-  const [sub, setSub] = useState<'geral' | 'infraestrutura' | 'instrutores'>('geral');
+  const [sub, setSub] = useState<'geral' | 'infraestrutura' | 'instrutores'>(
+    instructorOnlyMode ? 'instrutores' : 'geral'
+  );
   const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (instructorOnlyMode) setSub('instrutores');
+  }, [instructorOnlyMode]);
 
   // ---- 1. General Site & Home Info state ----
   const [siteForm, setSiteForm] = useState(() => ({
@@ -162,6 +170,28 @@ export function SiteContentAdminModule({
       setMsg({ type: 'ok', text: 'Informações do site atualizadas e publicadas com sucesso.' });
     } catch (err) {
       setMsg({ type: 'err', text: err instanceof Error ? err.message : 'Erro ao salvar informações do site.' });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSaveInstructorsHeader = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setMsg(null);
+    try {
+      await apiRequest('/api/settings/instructors-header', {
+        method: 'PATCH',
+        body: {
+          instructorsEyebrow: siteForm.instructorsEyebrow,
+          instructorsTitle: siteForm.instructorsTitle,
+          instructorsSubtitle: siteForm.instructorsSubtitle,
+        },
+      });
+      await onRefresh();
+      setMsg({ type: 'ok', text: 'Cabeçalho da página Corpo Técnico Casamata atualizado no site.' });
+    } catch (err) {
+      setMsg({ type: 'err', text: err instanceof Error ? err.message : 'Erro ao salvar cabeçalho.' });
     } finally {
       setSaving(false);
     }
@@ -365,55 +395,59 @@ export function SiteContentAdminModule({
     <div className="space-y-6">
       <div>
         <h2 className="font-display text-3xl font-bold" style={{ color: theme.textPrimary }}>
-          Site, Infraestrutura & Instrutores
+          {instructorOnlyMode ? 'Corpo Técnico Casamata' : 'Site, Infraestrutura & Instrutores'}
         </h2>
         <p className="text-xs mt-1" style={{ color: theme.textMuted }}>
-          Painel exclusivo do Administrador para editar todas as informações públicas do site, fotos e textos da infraestrutura, e o quadro completo de instrutores com fotos, descrições e currículos.
+          {instructorOnlyMode
+            ? 'Gerencie os textos de apresentação da página Corpo Técnico Casamata e o cadastro de instrutores com fotos, especialidades, descrições e currículos.'
+            : 'Painel do Administrador para editar todas as informações públicas do site, fotos e textos da infraestrutura, e o quadro completo de instrutores com fotos, descrições e currículos.'}
         </p>
       </div>
 
       {/* Sub-navigation */}
-      <div className="flex flex-wrap gap-2 border-b pb-3" style={{ borderColor: theme.surfaceBorder }}>
-        <button
-          type="button"
-          onClick={() => { setSub('geral'); setMsg(null); }}
-          className="px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer inline-flex items-center gap-1.5"
-          style={{
-            backgroundColor: sub === 'geral' ? theme.accent : theme.surfaceBg,
-            color: sub === 'geral' ? '#FFFFFF' : theme.textPrimary,
-            border: `1px solid ${sub === 'geral' ? theme.accent : theme.surfaceBorder}`,
-          }}
-        >
-          <Globe className="w-3.5 h-3.5" />
-          Informações do Site & Início
-        </button>
-        <button
-          type="button"
-          onClick={() => { setSub('infraestrutura'); setMsg(null); }}
-          className="px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer inline-flex items-center gap-1.5"
-          style={{
-            backgroundColor: sub === 'infraestrutura' ? theme.accent : theme.surfaceBg,
-            color: sub === 'infraestrutura' ? '#FFFFFF' : theme.textPrimary,
-            border: `1px solid ${sub === 'infraestrutura' ? theme.accent : theme.surfaceBorder}`,
-          }}
-        >
-          <Building2 className="w-3.5 h-3.5" />
-          Infraestrutura ({spaces.filter((s) => !s.archived).length} ativos / {spaces.length} total)
-        </button>
-        <button
-          type="button"
-          onClick={() => { setSub('instrutores'); setMsg(null); }}
-          className="px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer inline-flex items-center gap-1.5"
-          style={{
-            backgroundColor: sub === 'instrutores' ? theme.accent : theme.surfaceBg,
-            color: sub === 'instrutores' ? '#FFFFFF' : theme.textPrimary,
-            border: `1px solid ${sub === 'instrutores' ? theme.accent : theme.surfaceBorder}`,
-          }}
-        >
-          <GraduationCap className="w-3.5 h-3.5" />
-          Instrutores ({instructors.filter((i) => !i.archived).length} ativos / {instructors.length} total)
-        </button>
-      </div>
+      {!instructorOnlyMode && (
+        <div className="flex flex-wrap gap-2 border-b pb-3" style={{ borderColor: theme.surfaceBorder }}>
+          <button
+            type="button"
+            onClick={() => { setSub('geral'); setMsg(null); }}
+            className="px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer inline-flex items-center gap-1.5"
+            style={{
+              backgroundColor: sub === 'geral' ? theme.accent : theme.surfaceBg,
+              color: sub === 'geral' ? '#FFFFFF' : theme.textPrimary,
+              border: `1px solid ${sub === 'geral' ? theme.accent : theme.surfaceBorder}`,
+            }}
+          >
+            <Globe className="w-3.5 h-3.5" />
+            Informações do Site & Início
+          </button>
+          <button
+            type="button"
+            onClick={() => { setSub('infraestrutura'); setMsg(null); }}
+            className="px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer inline-flex items-center gap-1.5"
+            style={{
+              backgroundColor: sub === 'infraestrutura' ? theme.accent : theme.surfaceBg,
+              color: sub === 'infraestrutura' ? '#FFFFFF' : theme.textPrimary,
+              border: `1px solid ${sub === 'infraestrutura' ? theme.accent : theme.surfaceBorder}`,
+            }}
+          >
+            <Building2 className="w-3.5 h-3.5" />
+            Infraestrutura ({spaces.filter((s) => !s.archived).length} ativos / {spaces.length} total)
+          </button>
+          <button
+            type="button"
+            onClick={() => { setSub('instrutores'); setMsg(null); }}
+            className="px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer inline-flex items-center gap-1.5"
+            style={{
+              backgroundColor: sub === 'instrutores' ? theme.accent : theme.surfaceBg,
+              color: sub === 'instrutores' ? '#FFFFFF' : theme.textPrimary,
+              border: `1px solid ${sub === 'instrutores' ? theme.accent : theme.surfaceBorder}`,
+            }}
+          >
+            <GraduationCap className="w-3.5 h-3.5" />
+            Instrutores ({instructors.filter((i) => !i.archived).length} ativos / {instructors.length} total)
+          </button>
+        </div>
+      )}
 
       {msg && (
         <div
@@ -1088,7 +1122,59 @@ export function SiteContentAdminModule({
       {/* TAB 3: INSTRUTORES (FOTOS, DESCRIÇÕES & CURRÍCULOS)               */}
       {/* ================================================================= */}
       {sub === 'instrutores' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div className="space-y-6">
+          <form
+            onSubmit={handleSaveInstructorsHeader}
+            className="rounded-xl border p-5 space-y-3"
+            style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder }}
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <h3 className="font-display text-xl font-bold">Cabeçalho da Página — Corpo Técnico Casamata</h3>
+              <button
+                type="submit"
+                disabled={saving}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold text-white cursor-pointer disabled:opacity-50 self-start"
+                style={{ backgroundColor: theme.accent }}
+              >
+                <Save className="w-3.5 h-3.5" />
+                Salvar Cabeçalho
+              </button>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold mb-1">Rótulo Superior</label>
+                <input
+                  value={siteForm.instructorsEyebrow}
+                  onChange={(e) => setSiteForm({ ...siteForm, instructorsEyebrow: e.target.value })}
+                  placeholder="Corpo Técnico Casamata"
+                  className="w-full px-3 py-2 text-sm rounded-lg border bg-transparent"
+                  style={inputStyle}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Título da Página</label>
+                <input
+                  value={siteForm.instructorsTitle}
+                  onChange={(e) => setSiteForm({ ...siteForm, instructorsTitle: e.target.value })}
+                  placeholder="Instrutores Credenciados"
+                  className="w-full px-3 py-2 text-sm rounded-lg border bg-transparent"
+                  style={inputStyle}
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Subtítulo / Apresentação</label>
+              <textarea
+                rows={2}
+                value={siteForm.instructorsSubtitle}
+                onChange={(e) => setSiteForm({ ...siteForm, instructorsSubtitle: e.target.value })}
+                className="w-full px-3 py-2 text-sm rounded-lg border bg-transparent"
+                style={inputStyle}
+              />
+            </div>
+          </form>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <form
             onSubmit={handleSaveInstructor}
             className="lg:col-span-5 rounded-xl border p-5 space-y-3.5 h-fit"
@@ -1303,38 +1389,41 @@ export function SiteContentAdminModule({
                     >
                       {inst.archived ? <ArchiveRestore className="w-4 h-4" /> : <Archive className="w-4 h-4" />}
                     </button>
-                    {confirmDeleteInstId === inst.id ? (
-                      <div className="flex items-center gap-1">
+                    {!instructorOnlyMode && (
+                      confirmDeleteInstId === inst.id ? (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteInstructor(inst)}
+                            className="px-2 py-1 rounded text-[11px] font-semibold bg-red-600 text-white cursor-pointer"
+                          >
+                            Confirmar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteInstId(null)}
+                            className="px-2 py-1 rounded text-[11px] border cursor-pointer"
+                            style={{ borderColor: theme.surfaceBorder }}
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+                      ) : (
                         <button
                           type="button"
-                          onClick={() => handleDeleteInstructor(inst)}
-                          className="px-2 py-1 rounded text-[11px] font-semibold bg-red-600 text-white cursor-pointer"
+                          onClick={() => setConfirmDeleteInstId(inst.id)}
+                          title="Excluir instrutor"
+                          className="p-1.5 rounded hover:bg-red-500/10 text-red-500 cursor-pointer"
                         >
-                          Confirmar
+                          <Trash2 className="w-4 h-4" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteInstId(null)}
-                          className="px-2 py-1 rounded text-[11px] border cursor-pointer"
-                          style={{ borderColor: theme.surfaceBorder }}
-                        >
-                          Cancelar
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteInstId(inst.id)}
-                        title="Excluir instrutor"
-                        className="p-1.5 rounded hover:bg-red-500/10 text-red-500 cursor-pointer"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      )
                     )}
                   </div>
                 </div>
               ))
             )}
+          </div>
           </div>
         </div>
       )}

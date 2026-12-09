@@ -1,12 +1,21 @@
 -- =============================================================================
--- CASAMATA CLUBE DE TIRO E CAÇA — SCRIPT DE BANCO DE DADOS (MySQL 8.0+)
+-- CASAMATA CLUBE DE TIRO E CAÇA — SCRIPT COMPLETO DE BANCO DE DADOS (MySQL 8.0+)
 -- Banco Hostinger: u552818109_casamata | Charset: utf8mb4 | Engine: InnoDB
 -- =============================================================================
 
 USE `u552818109_casamata`;
 
 -- -----------------------------------------------------------------------------
--- 1. CONFIGURAÇÕES GERAIS E TEMA DO SITE (MARKETING / ADMIN)
+-- 0. TABELA DE SINCRONIZAÇÃO DE ESTADO COMPLETO DA APLICAÇÃO
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `casamata_app_state` (
+  `id` TINYINT UNSIGNED NOT NULL PRIMARY KEY,
+  `payload` LONGTEXT NOT NULL,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- -----------------------------------------------------------------------------
+-- 1. CONFIGURAÇÕES GERAIS, CMS DO SITE E TEMA (ADMIN / MARKETING / INSTRUTOR)
 -- -----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS `configuracoes_site` (
   `id` TINYINT UNSIGNED NOT NULL DEFAULT 1,
@@ -24,10 +33,28 @@ CREATE TABLE IF NOT EXISTS `configuracoes_site` (
     'novembro-azul'
   ) NOT NULL DEFAULT 'padrao',
   `texto_aviso_topo` VARCHAR(255) NOT NULL DEFAULT '',
-  `telefone_clube` VARCHAR(32) NOT NULL DEFAULT '(31) 99702-1160',
+  `telefone_clube` VARCHAR(32) NOT NULL DEFAULT '(31) 9 9702-1160',
   `whatsapp_clube` VARCHAR(24) NOT NULL DEFAULT '5531997021160',
   `email_clube` VARCHAR(120) NOT NULL DEFAULT 'contato@casamataclubedetiro.com.br',
   `endereco_clube` VARCHAR(255) NOT NULL DEFAULT 'Av. Edmeia Mattos Lazzarotti, 1101, Angola, CEP 32604-225 - Betim | Minas Gerais',
+  `horario_clube` VARCHAR(120) NOT NULL DEFAULT 'Terça a Domingo • 09h às 21h',
+  `descricao_rodape` TEXT DEFAULT NULL,
+  `hero_eyebrow` VARCHAR(160) DEFAULT NULL,
+  `hero_titulo` VARCHAR(255) DEFAULT NULL,
+  `hero_subtitulo` TEXT DEFAULT NULL,
+  `hero_stats_json` JSON DEFAULT NULL,
+  `pilares_json` JSON DEFAULT NULL,
+  `instrutores_eyebrow` VARCHAR(160) DEFAULT NULL,
+  `instrutores_titulo` VARCHAR(255) DEFAULT NULL,
+  `instrutores_subtitulo` TEXT DEFAULT NULL,
+  `infraestrutura_eyebrow` VARCHAR(160) DEFAULT NULL,
+  `infraestrutura_titulo` VARCHAR(255) DEFAULT NULL,
+  `infraestrutura_subtitulo` TEXT DEFAULT NULL,
+  `infraestrutura_espacos_json` JSON DEFAULT NULL,
+  `contato_eyebrow` VARCHAR(160) DEFAULT NULL,
+  `contato_titulo` VARCHAR(255) DEFAULT NULL,
+  `contato_subtitulo` TEXT DEFAULT NULL,
+  `mapa_legenda` VARCHAR(255) DEFAULT NULL,
   `lobo_interativo_ativo` TINYINT(1) NOT NULL DEFAULT 1,
   `atualizado_em` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`)
@@ -40,8 +67,8 @@ CREATE TABLE IF NOT EXISTS `usuarios` (
   `id` CHAR(36) NOT NULL,
   `nome` VARCHAR(140) NOT NULL,
   `email` VARCHAR(140) NOT NULL,
-  `cpf` VARCHAR(18) NOT NULL,
-  `telefone` VARCHAR(32) DEFAULT NULL,
+  `cpf` VARCHAR(18) NOT NULL COMMENT 'Formato xxx.xxx.xxx-xx',
+  `telefone` VARCHAR(32) DEFAULT NULL COMMENT 'Formato (XX) X XXXX-XXXX',
   `numero_filiacao` VARCHAR(40) DEFAULT NULL,
   `cr_numero` VARCHAR(60) DEFAULT NULL,
   `cr_validade` DATE DEFAULT NULL,
@@ -66,7 +93,7 @@ CREATE TABLE IF NOT EXISTS `perfis` (
     'armeiro',
     'instrutor'
   ) NOT NULL,
-  `descricao` VARCHAR(160) NOT NULL,
+  `descricao` VARCHAR(255) NOT NULL,
   PRIMARY KEY (`codigo`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -88,7 +115,7 @@ CREATE TABLE IF NOT EXISTS `usuario_perfis` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -----------------------------------------------------------------------------
--- 3. INSTRUTORES, CURSOS E INSCRIÇÕES
+-- 3. INSTRUTORES (CORPO TÉCNICO CASAMATA), CURSOS E INSCRIÇÕES
 -- -----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS `instrutores` (
   `id` CHAR(36) NOT NULL,
@@ -97,8 +124,9 @@ CREATE TABLE IF NOT EXISTS `instrutores` (
   `registro` VARCHAR(120) DEFAULT NULL,
   `descricao` TEXT NOT NULL,
   `curriculo_json` JSON NOT NULL,
-  `foto_url` VARCHAR(500) DEFAULT NULL,
+  `foto_url` MEDIUMTEXT DEFAULT NULL,
   `ativo` TINYINT(1) NOT NULL DEFAULT 1,
+  `arquivado` TINYINT(1) NOT NULL DEFAULT 0,
   `criado_em` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -116,8 +144,9 @@ CREATE TABLE IF NOT EXISTS `cursos` (
   `vagas_totais` INT UNSIGNED NOT NULL DEFAULT 12,
   `vagas_ocupadas` INT UNSIGNED NOT NULL DEFAULT 0,
   `descricao` TEXT NOT NULL,
-  `imagem_url` VARCHAR(500) DEFAULT NULL,
+  `imagem_url` MEDIUMTEXT DEFAULT NULL,
   `status` ENUM('aberto', 'encerrado', 'em-breve') NOT NULL DEFAULT 'aberto',
+  `arquivado` TINYINT(1) NOT NULL DEFAULT 0,
   `criado_em` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_cursos_data` (`data_curso`)
@@ -139,7 +168,7 @@ CREATE TABLE IF NOT EXISTS `curso_inscricoes` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -----------------------------------------------------------------------------
--- 4. CALENDÁRIO OFICIAL (MARKETING & RECEPÇÃO)
+-- 4. CALENDÁRIO OFICIAL (MARKETING, RECEPÇÃO & ADMIN)
 -- -----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS `calendario_eventos` (
   `id` CHAR(36) NOT NULL,
@@ -150,6 +179,7 @@ CREATE TABLE IF NOT EXISTS `calendario_eventos` (
   `horario_fim` TIME NOT NULL DEFAULT '18:00:00',
   `local_evento` VARCHAR(140) NOT NULL DEFAULT 'Casamata Betim',
   `descricao` TEXT DEFAULT NULL,
+  `arquivado` TINYINT(1) NOT NULL DEFAULT 0,
   `criado_por_usuario_id` CHAR(36) DEFAULT NULL,
   `criado_em` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
@@ -158,7 +188,8 @@ CREATE TABLE IF NOT EXISTS `calendario_eventos` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -----------------------------------------------------------------------------
--- 5. LOJA VIRTUAL (VENDA & SERVIÇOS DE ARMARIA)
+-- 5. LOJA VIRTUAL & ESTOQUE DE PEÇAS/SERVIÇOS DA ARMARIA
+--    (VENDA, RECEPÇÃO, ARMEIRO & ADMINISTRADOR)
 -- -----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS `loja_produtos` (
   `id` CHAR(36) NOT NULL,
@@ -170,21 +201,24 @@ CREATE TABLE IF NOT EXISTS `loja_produtos` (
     'Vestuário',
     'Cutelaria',
     'Para armas',
-    'Serviços de Armaria'
+    'Serviços de Armaria',
+    'Peças de Armaria'
   ) NOT NULL,
   `descricao` TEXT DEFAULT NULL,
   `preco` DECIMAL(10,2) NOT NULL,
   `preco_promocional` DECIMAL(10,2) DEFAULT NULL,
-  `foto_url` VARCHAR(500) DEFAULT NULL,
+  `foto_url` MEDIUMTEXT DEFAULT NULL,
   `formas_pagamento_json` JSON NOT NULL,
   `estoque` INT UNSIGNED NOT NULL DEFAULT 0,
   `destaque` TINYINT(1) NOT NULL DEFAULT 0,
   `calibre_ou_especificacao` VARCHAR(120) DEFAULT NULL,
-  `criado_por_perfil` ENUM('venda', 'armeiro', 'administrador') NOT NULL DEFAULT 'venda',
+  `visivel_na_loja` TINYINT(1) NOT NULL DEFAULT 1 COMMENT '1 = Visível na Loja Virtual, 0 = Uso interno na Armaria',
+  `criado_por_perfil` ENUM('venda', 'armeiro', 'recepcao', 'administrador') NOT NULL DEFAULT 'venda',
   `criado_em` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `atualizado_em` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  KEY `idx_loja_categoria` (`categoria`)
+  KEY `idx_loja_categoria` (`categoria`),
+  KEY `idx_loja_visibilidade` (`visivel_na_loja`, `categoria`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -----------------------------------------------------------------------------
@@ -195,10 +229,11 @@ CREATE TABLE IF NOT EXISTS `midias` (
   `titulo` VARCHAR(160) NOT NULL,
   `tipo` ENUM('foto', 'video') NOT NULL DEFAULT 'foto',
   `categoria` ENUM('evento', 'armaria', 'estande', 'competicao') NOT NULL DEFAULT 'evento',
-  `url` VARCHAR(500) NOT NULL,
-  `thumbnail_url` VARCHAR(500) DEFAULT NULL,
+  `url` MEDIUMTEXT NOT NULL,
+  `thumbnail_url` MEDIUMTEXT DEFAULT NULL,
   `data_publicacao` DATE NOT NULL,
   `descricao` TEXT DEFAULT NULL,
+  `arquivado` TINYINT(1) NOT NULL DEFAULT 0,
   `criado_em` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -241,6 +276,7 @@ CREATE TABLE IF NOT EXISTS `armaria_ordens` (
   `servicos` VARCHAR(255) NOT NULL,
   `valor_servico` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
   `descricao_servico` TEXT DEFAULT NULL,
+  `foto_url` MEDIUMTEXT DEFAULT NULL,
   `data_entrega` DATE DEFAULT NULL,
   `status` ENUM('Entrada', 'Em Bancada', 'Aguardando Peça', 'Pronta para Retirada', 'Entregue') NOT NULL DEFAULT 'Entrada',
   `criado_em` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -273,7 +309,7 @@ CREATE TABLE IF NOT EXISTS `itens_consumo` (
   `valor_visitante` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
   `valor_convidado` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
   `estoque` INT UNSIGNED NOT NULL DEFAULT 0,
-  `consumivel` TINYINT(1) NOT NULL DEFAULT 1 COMMENT '1 = Material de consumo, 0 = Material não consumível',
+  `consumivel` TINYINT(1) NOT NULL DEFAULT 1 COMMENT '1 = Material de consumo, 0 = Serviço ou locação',
   `criado_por_usuario_id` CHAR(36) DEFAULT NULL,
   `criado_em` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
@@ -294,7 +330,7 @@ CREATE TABLE IF NOT EXISTS `comandas` (
   `aberta_em` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `aberta_por_usuario_id` CHAR(36) NOT NULL,
   `status` ENUM('aberta', 'em-atendimento', 'fechada') NOT NULL DEFAULT 'aberta',
-  `instrutor_responsavel_id` CHAR(36) DEFAULT NULL COMMENT 'Quando preenchido, comanda fica oculta para outros instrutores',
+  `instrutor_responsavel_id` CHAR(36) DEFAULT NULL COMMENT 'Quando preenchido, outros instrutores não veem; Armeiro/Recepção/Admin podem lançar em qualquer comanda aberta',
   `assumida_em` DATETIME DEFAULT NULL,
   `fechada_em` DATETIME DEFAULT NULL,
   `fechada_por_usuario_id` CHAR(36) DEFAULT NULL,
@@ -304,6 +340,9 @@ CREATE TABLE IF NOT EXISTS `comandas` (
   UNIQUE KEY `uk_comandas_numero` (`numero`),
   KEY `idx_comandas_status` (`status`, `instrutor_responsavel_id`),
   KEY `idx_comandas_filiado` (`filiado_id`),
+  KEY `idx_comandas_vinculado` (`filiado_vinculado_id`),
+  KEY `idx_comandas_cpf` (`cliente_cpf`),
+  KEY `idx_comandas_data` (`aberta_em`, `fechada_em`),
   CONSTRAINT `fk_cmd_filiado` FOREIGN KEY (`filiado_id`) REFERENCES `usuarios` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_cmd_vinculado` FOREIGN KEY (`filiado_vinculado_id`) REFERENCES `usuarios` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_cmd_aberta_por` FOREIGN KEY (`aberta_por_usuario_id`) REFERENCES `usuarios` (`id`) ON DELETE RESTRICT,
@@ -314,7 +353,9 @@ CREATE TABLE IF NOT EXISTS `comandas` (
 CREATE TABLE IF NOT EXISTS `comanda_itens` (
   `id` CHAR(36) NOT NULL,
   `comanda_id` CHAR(36) NOT NULL,
-  `item_consumo_id` CHAR(36) NOT NULL,
+  `origem_item` ENUM('consumption', 'store') NOT NULL DEFAULT 'consumption' COMMENT 'consumption = item de estande, store = armaria/loja',
+  `item_consumo_id` CHAR(36) DEFAULT NULL,
+  `loja_produto_id` CHAR(36) DEFAULT NULL,
   `nome_produto` VARCHAR(160) NOT NULL,
   `quantidade` INT UNSIGNED NOT NULL DEFAULT 1,
   `valor_unitario` DECIMAL(10,2) NOT NULL,
@@ -324,8 +365,11 @@ CREATE TABLE IF NOT EXISTS `comanda_itens` (
   `lancado_em` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_cmd_itens_comanda` (`comanda_id`),
+  KEY `idx_cmd_itens_produto` (`nome_produto`),
+  KEY `idx_cmd_itens_loja_prod` (`loja_produto_id`),
   CONSTRAINT `fk_ci_comanda` FOREIGN KEY (`comanda_id`) REFERENCES `comandas` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_ci_item` FOREIGN KEY (`item_consumo_id`) REFERENCES `itens_consumo` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_ci_loja_produto` FOREIGN KEY (`loja_produto_id`) REFERENCES `loja_produtos` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_ci_user` FOREIGN KEY (`lancado_por_usuario_id`) REFERENCES `usuarios` (`id`) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -436,19 +480,21 @@ CREATE TABLE IF NOT EXISTS `newsletter` (
 INSERT IGNORE INTO `configuracoes_site` (`id`, `tema_ativo`, `texto_aviso_topo`)
 VALUES (1, 'padrao', 'Horário de funcionamento: Terça a Domingo das 09h às 21h — Agende sua pista ou curso!');
 
-INSERT IGNORE INTO `perfis` (`codigo`, `descricao`) VALUES
-  ('administrador', 'Acesso total a todos os módulos do sistema'),
-  ('filiado', 'Resultados de provas, habitualidades, chamados, documentos e histórico de comandas'),
-  ('venda', 'Cadastro de produtos, preços, promoções e formas de pagamento na Loja Virtual'),
+INSERT INTO `perfis` (`codigo`, `descricao`) VALUES
+  ('administrador', 'Acesso irrestrito a todos os módulos, imagens e informações do site e do sistema'),
+  ('filiado', 'Perfil, histórico próprio de consumos, histórico de visitas/consumos de convidados vinculados e comanda em tempo real'),
+  ('venda', 'Gestão completa da Loja Virtual com lançamento de produtos e serviços em qualquer segmento'),
   ('marketing', 'Calendário de cursos/provas/etapas/feriados, mídias, filiados e temas comemorativos'),
-  ('recepcao', 'Calendário, chamados, documentos, cadastro de filiados, abrir/fechar e visualizar todas as comandas'),
-  ('armeiro', 'Serviços de armaria na loja, agendamentos de envio e entrada/movimentação/saída de armas'),
-  ('instrutor', 'Gestão exclusiva de comandas abertas, lançamento de consumo e cadastro de itens de consumo');
+  ('recepcao', 'Produtos da loja/armaria, cadastro e edição de filiados, visitantes/convidados e gestão/filtros de comandas'),
+  ('armeiro', 'Gestão completa da Armaria, estoque de peças (loja ou interno), lançamento em qualquer comanda aberta e visão de todas as comandas'),
+  ('instrutor', 'Gestão do Corpo Técnico Casamata, criação de materiais/serviços do estande, assumir comandas abertas e histórico próprio')
+ON DUPLICATE KEY UPDATE
+  `descricao` = VALUES(`descricao`);
 
 INSERT IGNORE INTO `usuarios`
   (`id`, `nome`, `email`, `cpf`, `telefone`, `numero_filiacao`, `cr_numero`, `cr_validade`, `senha_hash`, `ativo`)
 VALUES
-  ('usr-admin-1', 'Maerllen Cezar de Carvalho Lima', 'maerllen@gmail.com', '733.636.421-72', '(31) 99702-1160', 'CM-0001', 'CR-310001-MG', '2029-12-31', '', 1);
+  ('usr-admin-1', 'Maerllen Cezar de Carvalho Lima', 'maerllen@gmail.com', '733.636.421-72', '(31) 9 9702-1160', 'CM-0001', 'CR-310001-MG', '2029-12-31', '', 1);
 
 INSERT IGNORE INTO `usuario_perfis` (`usuario_id`, `perfil_codigo`) VALUES
   ('usr-admin-1', 'administrador');
@@ -462,4 +508,26 @@ VALUES
   ('cit-0004-alv', 'Alvo Oficial 4 Cores / IPSC Papelão', 'Alvos', 8.00, 12.00, 10.00, 400, 1),
   ('cit-0005-loc', 'Locação de Pistola do Clube (por sessão)', 'Equipamento / Locação', 40.00, 90.00, 60.00, 14, 0),
   ('cit-0006-epi', 'Kit Proteção (Abafador + Óculos Balístico)', 'Equipamento / Locação', 0.00, 25.00, 15.00, 30, 0),
-  ('cit-0007-pis', 'Diária de Pista / Estande', 'Pista', 0.00, 120.00, 60.00, 999, 0);
+  ('cit-0007-pis', 'Diária de Pista / Estande', 'Pista', 0.00, 120.00, 60.00, 999, 0),
+  ('cit-0008-vip', 'Acompanhamento VIP de Instrutor (1h)', 'Acompanhamento VIP', 150.00, 220.00, 180.00, 999, 0),
+  ('cit-0009-aul', 'Aula Particular de Tiro Técnico (1h30)', 'Aula Particular', 220.00, 320.00, 260.00, 999, 0),
+  ('cit-0010-tst', 'Teste de Tiro / Avaliação Prática', 'Teste de Tiro', 120.00, 190.00, 150.00, 999, 0);
+
+INSERT IGNORE INTO `loja_produtos`
+  (`id`, `nome`, `categoria`, `descricao`, `preco`, `preco_promocional`, `foto_url`, `formas_pagamento_json`, `estoque`, `destaque`, `calibre_ou_especificacao`, `visivel_na_loja`, `criado_por_perfil`)
+VALUES
+  (
+    'prd-arm-peca-01',
+    'Mola Recuperadora + Pino Percussor (Reposição Bancada)',
+    'Peças de Armaria',
+    'Peça técnica de reposição mantida no estoque interno da armaria para manutenção em bancada e lançamento em comanda.',
+    180.00,
+    NULL,
+    NULL,
+    JSON_ARRAY('PIX', 'Cartão de Débito', 'Cartão de Crédito', 'Dinheiro'),
+    12,
+    0,
+    'Pistolas 9mm / .380 ACP',
+    0,
+    'armeiro'
+  );

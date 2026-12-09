@@ -197,12 +197,12 @@ async function syncNormalizedTablesBestEffort(activePool: Pool, db: CasamataData
       );
     }
 
-    // 4. Store products
+    // 4. Store products (including Peças de Armaria & visivel_na_loja)
     for (const p of db.storeProducts) {
       await activePool.execute(
         `INSERT INTO loja_produtos
-          (id, nome, categoria, descricao, preco, preco_promocional, foto_url, formas_pagamento_json, estoque, destaque, calibre_ou_especificacao, criado_por_perfil)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          (id, nome, categoria, descricao, preco, preco_promocional, foto_url, formas_pagamento_json, estoque, destaque, calibre_ou_especificacao, visivel_na_loja, criado_por_perfil)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE
           nome = VALUES(nome),
           categoria = VALUES(categoria),
@@ -213,7 +213,8 @@ async function syncNormalizedTablesBestEffort(activePool: Pool, db: CasamataData
           formas_pagamento_json = VALUES(formas_pagamento_json),
           estoque = VALUES(estoque),
           destaque = VALUES(destaque),
-          calibre_ou_especificacao = VALUES(calibre_ou_especificacao)`,
+          calibre_ou_especificacao = VALUES(calibre_ou_especificacao),
+          visivel_na_loja = VALUES(visivel_na_loja)`,
         [
           p.id,
           p.nome,
@@ -226,6 +227,7 @@ async function syncNormalizedTablesBestEffort(activePool: Pool, db: CasamataData
           p.estoque,
           p.destaque ? 1 : 0,
           p.calibreOuEspecificacao || null,
+          p.visivelNaLoja === false ? 0 : 1,
           p.criadoPorRole,
         ]
       );
