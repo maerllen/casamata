@@ -228,6 +228,10 @@ function normalizeDatabase(db: CasamataDatabase): CasamataDatabase {
       ...p,
       subcategoria: p.subcategoria || defaultSubByCat[p.categoria] || 'Geral',
       galeriaMidia: Array.isArray(p.galeriaMidia) ? p.galeriaMidia : [],
+      tamanhos: Array.isArray(p.tamanhos) ? p.tamanhos.filter((t) => typeof t === 'string' && t.trim()) : [],
+      cores: Array.isArray(p.cores)
+        ? p.cores.filter((c) => c && typeof c.nome === 'string' && typeof c.hex === 'string')
+        : [],
       caracteristicas:
         Array.isArray(p.caracteristicas) && p.caracteristicas.length > 0
           ? p.caracteristicas
@@ -615,6 +619,11 @@ function createSeedDatabase(): CasamataDatabase {
         galeriaMidia: [
           { id: 'med-p3-1', url: '/src/assets/images/hero_estande_tiro_1796825525225.jpg', tipo: 'foto', legenda: 'Uso no estande indoor climatizado' },
         ],
+        cores: [
+          { nome: 'Verde Oliva', hex: '#4B5320' },
+          { nome: 'Preto Fosco', hex: '#18181B' },
+          { nome: 'Coyote Tan', hex: '#A68A64' },
+        ],
         caracteristicas: [
           { label: 'Atenuação (NRR)', valor: '24 dB com corte eletrônico em 0,02s' },
           { label: 'Alimentação', valor: '2 pilhas AAA (até 300h de autonomia)' },
@@ -660,6 +669,12 @@ function createSeedDatabase(): CasamataDatabase {
         preco: 159,
         fotoUrl: '/src/assets/images/infra_clube_lounges_1796825524459.jpg',
         galeriaMidia: [],
+        tamanhos: ['P', 'M', 'G', 'GG', 'XG'],
+        cores: [
+          { nome: 'Preto Tático', hex: '#18181B' },
+          { nome: 'Verde Oliva', hex: '#4B5320' },
+          { nome: 'Terracota Casamata', hex: '#C95B2B' },
+        ],
         caracteristicas: [
           { label: 'Tecido', valor: 'Poliamida Dry-Fit 145g/m²' },
           { label: 'Proteção Solar', valor: 'UV50+ permanente' },

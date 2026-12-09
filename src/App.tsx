@@ -24,7 +24,7 @@ import {
   InstructorsPage,
   MediaPage,
 } from './pages/PublicPages';
-import { EcommerceStorePage, type CartEntry } from './pages/EcommerceStorePage';
+import { EcommerceStorePage, getCartLineKey, type CartEntry } from './pages/EcommerceStorePage';
 import { AdminPortal, type PortalData } from './portal/AdminPortal';
 
 const CART_STORAGE_KEY = 'casamata_cart_v1';
@@ -58,10 +58,17 @@ export default function App() {
       if (raw) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed)) {
-          return parsed.filter(
-            (i): i is CartEntry =>
-              Boolean(i && typeof i.productId === 'string' && typeof i.quantidade === 'number' && i.quantidade > 0)
-          );
+          return parsed
+            .filter(
+              (i): i is CartEntry =>
+                Boolean(i && typeof i.productId === 'string' && typeof i.quantidade === 'number' && i.quantidade > 0)
+            )
+            .map((i) => ({
+              productId: i.productId,
+              quantidade: i.quantidade,
+              tamanhoSelecionado: typeof i.tamanhoSelecionado === 'string' && i.tamanhoSelecionado.trim() ? i.tamanhoSelecionado.trim() : undefined,
+              corSelecionada: typeof i.corSelecionada === 'string' && i.corSelecionada.trim() ? i.corSelecionada.trim() : undefined,
+            }));
         }
       }
     } catch {
@@ -78,32 +85,51 @@ export default function App() {
     }
   }, [cart]);
 
-  const handleAddToCart = useCallback((product: StoreProduct, quantidade = 1) => {
-    const qtyToAdd = Math.max(1, Math.floor(quantidade));
-    const isService = product.categoria === 'Serviços de Armaria';
-    setCart((prev) => {
-      const existing = prev.find((i) => i.productId === product.id);
-      if (existing) {
-        const nextQty = isService
-          ? existing.quantidade + qtyToAdd
-          : Math.min(Math.max(1, product.estoque), existing.quantidade + qtyToAdd);
-        return prev.map((i) => (i.productId === product.id ? { ...i, quantidade: nextQty } : i));
-      }
-      const initialQty = isService ? qtyToAdd : Math.min(Math.max(1, product.estoque), qtyToAdd);
-      return [...prev, { productId: product.id, quantidade: initialQty }];
-    });
-  }, []);
+  const handleAddToCart = useCallback(
+    (
+      product: StoreProduct,
+      quantidade = 1,
+      variant?: { tamanhoSelecionado?: string; corSelecionada?: string }
+    ) => {
+      const qtyToAdd = Math.max(1, Math.floor(quantidade));
+      const isService = product.categoria === 'Serviços de Armaria';
+      const tamanhoSelecionado = variant?.tamanhoSelecionado?.trim() || undefined;
+      const corSelecionada = variant?.corSelecionada?.trim() || undefined;
+      const targetKey = getCartLineKey({ productId: product.id, tamanhoSelecionado, corSelecionada });
 
-  const handleUpdateCartQty = useCallback((productId: string, quantidade: number) => {
+      setCart((prev) => {
+        const totalForProduct = prev
+          .filter((i) => i.productId === product.id)
+          .reduce((acc, i) => acc + i.quantidade, 0);
+        const existing = prev.find((i) => getCartLineKey(i) === targetKey);
+        const maxStock = Math.max(1, product.estoque);
+        const remainingAllowed = isService ? qtyToAdd : Math.max(0, maxStock - totalForProduct);
+
+        if (existing) {
+          const allowedIncrease = isService ? qtyToAdd : Math.min(qtyToAdd, remainingAllowed);
+          if (allowedIncrease <= 0) return prev;
+          return prev.map((i) =>
+            getCartLineKey(i) === targetKey ? { ...i, quantidade: i.quantidade + allowedIncrease } : i
+          );
+        }
+        const initialQty = isService ? qtyToAdd : Math.min(qtyToAdd, remainingAllowed);
+        if (initialQty <= 0) return prev;
+        return [...prev, { productId: product.id, quantidade: initialQty, tamanhoSelecionado, corSelecionada }];
+      });
+    },
+    []
+  );
+
+  const handleUpdateCartQty = useCallback((lineKey: string, quantidade: number) => {
     if (quantidade <= 0) {
-      setCart((prev) => prev.filter((i) => i.productId !== productId));
+      setCart((prev) => prev.filter((i) => getCartLineKey(i) !== lineKey));
       return;
     }
-    setCart((prev) => prev.map((i) => (i.productId === productId ? { ...i, quantidade } : i)));
+    setCart((prev) => prev.map((i) => (getCartLineKey(i) === lineKey ? { ...i, quantidade } : i)));
   }, []);
 
-  const handleRemoveFromCart = useCallback((productId: string) => {
-    setCart((prev) => prev.filter((i) => i.productId !== productId));
+  const handleRemoveFromCart = useCallback((lineKey: string) => {
+    setCart((prev) => prev.filter((i) => getCartLineKey(i) !== lineKey));
   }, []);
 
   const handleClearCart = useCallback(() => {

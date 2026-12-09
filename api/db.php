@@ -671,6 +671,8 @@ function casamata_normalize_db(array $db): array {
     $cat = $p['categoria'] ?? '';
     if (empty($p['subcategoria'])) $p['subcategoria'] = $defaultSubByCat[$cat] ?? 'Geral';
     if (!isset($p['galeriaMidia']) || !is_array($p['galeriaMidia'])) $p['galeriaMidia'] = [];
+    if (!isset($p['tamanhos']) || !is_array($p['tamanhos'])) $p['tamanhos'] = [];
+    if (!isset($p['cores']) || !is_array($p['cores'])) $p['cores'] = [];
     if (!isset($p['caracteristicas']) || !is_array($p['caracteristicas'])) {
       $p['caracteristicas'] = [
         ['label' => 'Categoria', 'valor' => $cat],
@@ -987,15 +989,16 @@ function casamata_sync_normalized_tables(PDO $pdo, array $db): void {
     $stmt = $pdo->prepare(
       'INSERT INTO loja_produtos
         (id, nome, categoria, subcategoria, descricao, preco, preco_promocional, foto_url,
-         galeria_midia_json, caracteristicas_json, garantia, formas_pagamento_json,
+         galeria_midia_json, caracteristicas_json, tamanhos_json, cores_json, garantia, formas_pagamento_json,
          estoque, destaque, calibre_ou_especificacao, sku, peso_kg, altura_cm, largura_cm, comprimento_cm,
          produto_controlado, visivel_na_loja, criado_por_perfil)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON DUPLICATE KEY UPDATE
         nome = VALUES(nome), categoria = VALUES(categoria), subcategoria = VALUES(subcategoria),
         descricao = VALUES(descricao), preco = VALUES(preco), preco_promocional = VALUES(preco_promocional),
         foto_url = VALUES(foto_url), galeria_midia_json = VALUES(galeria_midia_json),
-        caracteristicas_json = VALUES(caracteristicas_json), garantia = VALUES(garantia),
+        caracteristicas_json = VALUES(caracteristicas_json), tamanhos_json = VALUES(tamanhos_json),
+        cores_json = VALUES(cores_json), garantia = VALUES(garantia),
         formas_pagamento_json = VALUES(formas_pagamento_json), estoque = VALUES(estoque),
         destaque = VALUES(destaque), calibre_ou_especificacao = VALUES(calibre_ou_especificacao),
         sku = VALUES(sku), peso_kg = VALUES(peso_kg), altura_cm = VALUES(altura_cm),
@@ -1008,6 +1011,8 @@ function casamata_sync_normalized_tables(PDO $pdo, array $db): void {
         $p['precoPromocional'] ?? null, $p['fotoUrl'] ?? null,
         json_encode($p['galeriaMidia'] ?? [], JSON_UNESCAPED_UNICODE),
         json_encode($p['caracteristicas'] ?? [], JSON_UNESCAPED_UNICODE),
+        json_encode($p['tamanhos'] ?? [], JSON_UNESCAPED_UNICODE),
+        json_encode($p['cores'] ?? [], JSON_UNESCAPED_UNICODE),
         $p['garantia'] ?? null,
         json_encode($p['formasPagamento'] ?? [], JSON_UNESCAPED_UNICODE),
         $p['estoque'] ?? 0, !empty($p['destaque']) ? 1 : 0, $p['calibreOuEspecificacao'] ?? null,

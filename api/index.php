@@ -964,6 +964,39 @@ try {
     return $out;
   };
 
+  $sanitizeSizes = function ($raw): array {
+    if (!is_array($raw)) return [];
+    $seen = [];
+    $out = [];
+    foreach (array_slice($raw, 0, 24) as $item) {
+      $val = cm_str($item, 28);
+      if ($val === '') continue;
+      $k = strtolower($val);
+      if (isset($seen[$k])) continue;
+      $seen[$k] = true;
+      $out[] = $val;
+    }
+    return $out;
+  };
+
+  $sanitizeColors = function ($raw): array {
+    if (!is_array($raw)) return [];
+    $seen = [];
+    $out = [];
+    foreach (array_slice($raw, 0, 20) as $item) {
+      if (!is_array($item)) continue;
+      $nome = cm_str($item['nome'] ?? '', 48);
+      $hexRaw = cm_str($item['hex'] ?? '', 12);
+      $hex = preg_match('/^#[0-9A-Fa-f]{6}$/', $hexRaw) ? strtoupper($hexRaw) : '#18181B';
+      if ($nome === '') continue;
+      $k = strtolower($nome) . '|' . $hex;
+      if (isset($seen[$k])) continue;
+      $seen[$k] = true;
+      $out[] = ['nome' => $nome, 'hex' => $hex];
+    }
+    return $out;
+  };
+
   if ($method === 'POST' && $path === '/api/store') {
     $actor = cm_require_auth($db);
     cm_require_roles($actor, ['venda', 'armeiro', 'recepcao']);
@@ -1009,6 +1042,8 @@ try {
       ),
       'galeriaMidia' => $sanitizeGallery($body['galeriaMidia'] ?? []),
       'caracteristicas' => $sanitizeFeatures($body['caracteristicas'] ?? []),
+      'tamanhos' => $sanitizeSizes($body['tamanhos'] ?? []),
+      'cores' => $sanitizeColors($body['cores'] ?? []),
       'garantia' => $garantia,
       'avaliacoes' => [],
       'formasPagamento' => count($formas) > 0 ? $formas : ['PIX', 'Cartão'],
@@ -1123,6 +1158,8 @@ try {
       if (isset($body['garantia']) && is_string($body['garantia'])) $p['garantia'] = cm_str($body['garantia'], 1200);
       if (is_array($body['galeriaMidia'] ?? null)) $p['galeriaMidia'] = $sanitizeGallery($body['galeriaMidia']);
       if (is_array($body['caracteristicas'] ?? null)) $p['caracteristicas'] = $sanitizeFeatures($body['caracteristicas']);
+      if (is_array($body['tamanhos'] ?? null)) $p['tamanhos'] = $sanitizeSizes($body['tamanhos']);
+      if (is_array($body['cores'] ?? null)) $p['cores'] = $sanitizeColors($body['cores']);
       if (array_key_exists('preco', $body)) $p['preco'] = cm_num($body['preco'], 0);
       if (array_key_exists('precoPromocional', $body)) {
         if ($body['precoPromocional'] === '' || $body['precoPromocional'] === null || (float)$body['precoPromocional'] <= 0) {
@@ -1843,26 +1880,50 @@ try {
       $sendRead(['error' => 'Preencha o endereço completo de entrega (rua, número, bairro, cidade e UF).'], 400);
     }
 
+    $mergedLines = [];
     $qtyByProd = [];
     foreach ($rawItems as $row) {
       $pid = cm_str($row['productId'] ?? '', 64);
       $q = (int)floor((float)($row['quantidade'] ?? 0));
+      $tam = cm_str($row['tamanhoSelecionado'] ?? '', 28);
+      $cor = cm_str($row['corSelecionada'] ?? '', 48);
       if (!$pid || $q < 1 || $q > 999) $sendRead(['error' => 'Quantidade inválida no carrinho.'], 400);
+      $lineKey = $pid . '||' . $tam . '||' . $cor;
+      if (isset($mergedLines[$lineKey])) {
+        $mergedLines[$lineKey]['quantidade'] += $q;
+      } else {
+        $mergedLines[$lineKey] = [
+          'productId' => $pid,
+          'tamanhoSelecionado' => $tam,
+          'corSelecionada' => $cor,
+          'quantidade' => $q,
+        ];
+      }
       $qtyByProd[$pid] = ($qtyByProd[$pid] ?? 0) + $q;
     }
 
-    $resolved = [];
-    foreach ($qtyByProd as $pid => $qty) {
+    foreach ($qtyByProd as $pid => $totalQty) {
       $pIdx = cm_find_index($db['storeProducts'], $pid);
       if ($pIdx < 0 || ($db['storeProducts'][$pIdx]['visivelNaLoja'] ?? true) === false) {
         $sendRead(['error' => 'Um produto do carrinho não está mais disponível na loja.'], 404);
       }
       $prod = $db['storeProducts'][$pIdx];
       $isSvc = ($prod['categoria'] ?? '') === 'Serviços de Armaria';
-      if (!$isSvc && ($prod['estoque'] ?? 0) < $qty) {
+      if (!$isSvc && ($prod['estoque'] ?? 0) < $totalQty) {
         $sendRead(['error' => "Estoque insuficiente para \"{$prod['nome']}\". Disponível: {$prod['estoque']}."], 400);
       }
-      $resolved[] = ['idx' => $pIdx, 'product' => $prod, 'quantidade' => $qty];
+    }
+
+    $resolved = [];
+    foreach ($mergedLines as $line) {
+      $pIdx = cm_find_index($db['storeProducts'], $line['productId']);
+      $resolved[] = [
+        'idx' => $pIdx,
+        'product' => $db['storeProducts'][$pIdx],
+        'quantidade' => $line['quantidade'],
+        'tamanhoSelecionado' => $line['tamanhoSelecionado'],
+        'corSelecionada' => $line['corSelecionada'],
+      ];
     }
 
     $quote = cm_shipping_quote($cepDigits, $resolved, $cfg);
@@ -1885,7 +1946,7 @@ try {
       if (($prod['categoria'] ?? '') !== 'Serviços de Armaria') {
         $db['storeProducts'][$row['idx']]['estoque'] = max(0, (int)$db['storeProducts'][$row['idx']]['estoque'] - $qty);
       }
-      $orderItems[] = [
+      $itemRow = [
         'productId' => $prod['id'],
         'sku' => $prod['sku'] ?? null,
         'nome' => $prod['nome'],
@@ -1896,6 +1957,9 @@ try {
         'subtotal' => $sub,
         'pesoKg' => cm_product_weight($prod),
       ];
+      if ($row['tamanhoSelecionado'] !== '') $itemRow['tamanhoSelecionado'] = $row['tamanhoSelecionado'];
+      if ($row['corSelecionada'] !== '') $itemRow['corSelecionada'] = $row['corSelecionada'];
+      $orderItems[] = $itemRow;
     }
     $subtotal = round($subtotal, 2);
     $pixRate = ($metodoPagamento === 'pix') ? max(0.0, min(30.0, (float)($cfg['descontoPixPercentual'] ?? 0))) : 0.0;

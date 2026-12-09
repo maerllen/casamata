@@ -520,10 +520,10 @@ async function syncAllNormalizedTables(activePool: Pool, db: CasamataDatabase): 
         await conn.execute(
           `INSERT INTO loja_produtos
             (id, nome, categoria, subcategoria, descricao, preco, preco_promocional, foto_url,
-             galeria_midia_json, caracteristicas_json, garantia, formas_pagamento_json,
+             galeria_midia_json, caracteristicas_json, tamanhos_json, cores_json, garantia, formas_pagamento_json,
              estoque, destaque, calibre_ou_especificacao, sku, peso_kg, altura_cm, largura_cm, comprimento_cm,
              produto_controlado, visivel_na_loja, criado_por_perfil)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON DUPLICATE KEY UPDATE
             nome = VALUES(nome),
             categoria = VALUES(categoria),
@@ -534,6 +534,8 @@ async function syncAllNormalizedTables(activePool: Pool, db: CasamataDatabase): 
             foto_url = VALUES(foto_url),
             galeria_midia_json = VALUES(galeria_midia_json),
             caracteristicas_json = VALUES(caracteristicas_json),
+            tamanhos_json = VALUES(tamanhos_json),
+            cores_json = VALUES(cores_json),
             garantia = VALUES(garantia),
             formas_pagamento_json = VALUES(formas_pagamento_json),
             estoque = VALUES(estoque),
@@ -557,6 +559,8 @@ async function syncAllNormalizedTables(activePool: Pool, db: CasamataDatabase): 
             p.fotoUrl || null,
             JSON.stringify(p.galeriaMidia || []),
             JSON.stringify(p.caracteristicas || []),
+            JSON.stringify(p.tamanhos || []),
+            JSON.stringify(p.cores || []),
             p.garantia || null,
             JSON.stringify(p.formasPagamento || []),
             p.estoque,

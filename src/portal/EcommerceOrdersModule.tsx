@@ -351,10 +351,15 @@ export function EcommerceOrdersModule({
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-3 border-t text-xs" style={{ borderColor: theme.surfaceBorder }}>
                   <div className="space-y-1.5">
                     <div className="font-semibold">Itens do Pedido</div>
-                    {order.items.map((it) => (
-                      <div key={it.productId} className="flex justify-between gap-2">
+                    {order.items.map((it, idx) => (
+                      <div key={`${it.productId}-${it.tamanhoSelecionado || ''}-${it.corSelecionada || ''}-${idx}`} className="flex justify-between gap-2">
                         <span>
                           {it.quantidade}x {it.nome}
+                          {(it.corSelecionada || it.tamanhoSelecionado) && (
+                            <span style={{ color: theme.textMuted }}>
+                              {' '}({[it.corSelecionada ? `Cor: ${it.corSelecionada}` : null, it.tamanhoSelecionado ? `Tam: ${it.tamanhoSelecionado}` : null].filter(Boolean).join(' · ')})
+                            </span>
+                          )}
                         </span>
                         <span className="font-mono-num shrink-0">{formatCurrency(it.subtotal)}</span>
                       </div>

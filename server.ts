@@ -1295,6 +1295,40 @@ function sanitizeProductFeatures(raw: unknown): { label: string; valor: string }
   return out;
 }
 
+function sanitizeProductSizes(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw.slice(0, 24)) {
+    const val = cleanStr(item, 28);
+    if (!val) continue;
+    const key = val.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(val);
+  }
+  return out;
+}
+
+function sanitizeProductColors(raw: unknown): { nome: string; hex: string }[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: { nome: string; hex: string }[] = [];
+  for (const item of raw.slice(0, 20)) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const nome = cleanStr(obj.nome, 48);
+    const hexRaw = cleanStr(obj.hex, 12);
+    const hex = /^#[0-9A-Fa-f]{6}$/.test(hexRaw) ? hexRaw.toUpperCase() : '#18181B';
+    if (!nome) continue;
+    const key = `${nome.toLowerCase()}|${hex}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ nome, hex });
+  }
+  return out;
+}
+
 app.post('/api/store', requireAuth, requireRoles('venda', 'armeiro', 'recepcao'), (req: AuthedRequest, res) => {
   const db = loadDb();
   const actor = req.authUser!;
@@ -1353,6 +1387,8 @@ app.post('/api/store', requireAuth, requireRoles('venda', 'armeiro', 'recepcao')
     ),
     galeriaMidia: sanitizeProductGallery(req.body?.galeriaMidia),
     caracteristicas: sanitizeProductFeatures(req.body?.caracteristicas),
+    tamanhos: sanitizeProductSizes(req.body?.tamanhos),
+    cores: sanitizeProductColors(req.body?.cores),
     garantia:
       cleanStr(req.body?.garantia, 1200) ||
       'Garantia legal de 90 dias + suporte técnico oficial Casamata.',
@@ -1434,6 +1470,12 @@ app.patch('/api/store/:id', requireAuth, requireRoles('venda', 'armeiro', 'recep
   }
   if (Array.isArray(req.body?.caracteristicas)) {
     product.caracteristicas = sanitizeProductFeatures(req.body.caracteristicas);
+  }
+  if (Array.isArray(req.body?.tamanhos)) {
+    product.tamanhos = sanitizeProductSizes(req.body.tamanhos);
+  }
+  if (Array.isArray(req.body?.cores)) {
+    product.cores = sanitizeProductColors(req.body.cores);
   }
   if (req.body?.preco !== undefined) product.preco = cleanNumber(req.body.preco, 0);
   if (req.body?.precoPromocional !== undefined) {
@@ -2657,33 +2699,60 @@ app.post('/api/ecommerce/orders', async (req, res) => {
     return;
   }
 
-  // Merge duplicate productIds and validate real DB products & stock
-  const qtyByProduct = new Map<string, number>();
+  // Merge duplicate (productId + variant) entries and validate real DB products & stock
+  const mergedLines = new Map<
+    string,
+    { productId: string; tamanhoSelecionado?: string; corSelecionada?: string; quantidade: number }
+  >();
+  const totalQtyByProduct = new Map<string, number>();
   for (const row of rawItems) {
     const productId = cleanStr(row?.productId, 64);
     const quantidade = Math.floor(Number(row?.quantidade) || 0);
+    const tamanhoSelecionado = cleanStr(row?.tamanhoSelecionado, 28) || undefined;
+    const corSelecionada = cleanStr(row?.corSelecionada, 48) || undefined;
     if (!productId || quantidade < 1 || quantidade > 999) {
       res.status(400).json({ error: 'Quantidade inválida no carrinho.' });
       return;
     }
-    qtyByProduct.set(productId, (qtyByProduct.get(productId) || 0) + quantidade);
+    const lineKey = `${productId}||${tamanhoSelecionado || ''}||${corSelecionada || ''}`;
+    const existingLine = mergedLines.get(lineKey);
+    if (existingLine) {
+      existingLine.quantidade += quantidade;
+    } else {
+      mergedLines.set(lineKey, { productId, tamanhoSelecionado, corSelecionada, quantidade });
+    }
+    totalQtyByProduct.set(productId, (totalQtyByProduct.get(productId) || 0) + quantidade);
   }
 
-  const resolved: { product: (typeof db.storeProducts)[number]; quantidade: number }[] = [];
-  for (const [productId, quantidade] of qtyByProduct.entries()) {
+  for (const [productId, totalQty] of totalQtyByProduct.entries()) {
     const product = db.storeProducts.find((p) => p.id === productId && p.visivelNaLoja !== false);
     if (!product) {
       res.status(404).json({ error: 'Um produto do carrinho não está mais disponível na loja.' });
       return;
     }
     const isService = product.categoria === 'Serviços de Armaria';
-    if (!isService && product.estoque < quantidade) {
+    if (!isService && product.estoque < totalQty) {
       res.status(400).json({
         error: `Estoque insuficiente para "${product.nome}". Disponível: ${product.estoque}.`,
       });
       return;
     }
-    resolved.push({ product, quantidade });
+  }
+
+  const resolved: {
+    product: (typeof db.storeProducts)[number];
+    quantidade: number;
+    tamanhoSelecionado?: string;
+    corSelecionada?: string;
+  }[] = [];
+  for (const line of mergedLines.values()) {
+    const product = db.storeProducts.find((p) => p.id === line.productId && p.visivelNaLoja !== false)!;
+    resolved.push({
+      product,
+      quantidade: line.quantidade,
+      tamanhoSelecionado: line.tamanhoSelecionado,
+      corSelecionada: line.corSelecionada,
+    });
   }
 
   // Re-calculate shipping quote strictly on the server
@@ -2698,20 +2767,24 @@ app.post('/api/ecommerce/orders', async (req, res) => {
     return;
   }
 
-  const orderItems: EcommerceOrderItem[] = resolved.map(({ product, quantidade }) => {
-    const precoUnitario = getEffectiveProductPrice(product);
-    return {
-      productId: product.id,
-      sku: product.sku,
-      nome: product.nome,
-      categoria: product.categoria,
-      fotoUrl: product.fotoUrl,
-      quantidade,
-      precoUnitario,
-      subtotal: Number((precoUnitario * quantidade).toFixed(2)),
-      pesoKg: getProductWeightKg(product),
-    };
-  });
+  const orderItems: EcommerceOrderItem[] = resolved.map(
+    ({ product, quantidade, tamanhoSelecionado, corSelecionada }) => {
+      const precoUnitario = getEffectiveProductPrice(product);
+      return {
+        productId: product.id,
+        sku: product.sku,
+        nome: product.nome,
+        categoria: product.categoria,
+        fotoUrl: product.fotoUrl,
+        ...(tamanhoSelecionado ? { tamanhoSelecionado } : {}),
+        ...(corSelecionada ? { corSelecionada } : {}),
+        quantidade,
+        precoUnitario,
+        subtotal: Number((precoUnitario * quantidade).toFixed(2)),
+        pesoKg: getProductWeightKg(product),
+      };
+    }
+  );
 
   const subtotal = Number(orderItems.reduce((acc, i) => acc + i.subtotal, 0).toFixed(2));
   const pixDiscountRate = metodoPagamentoRaw === 'pix' ? Math.max(0, Math.min(30, cfg.descontoPixPercentual || 0)) : 0;

@@ -207,6 +207,11 @@ export interface ProductFeature {
   valor: string;
 }
 
+export interface ProductColorOption {
+  nome: string;
+  hex: string;
+}
+
 export interface ProductReview {
   id: string;
   userId?: string;
@@ -229,6 +234,8 @@ export interface StoreProduct {
   fotoUrl: string;
   galeriaMidia?: ProductMediaItem[];
   caracteristicas?: ProductFeature[];
+  tamanhos?: string[];
+  cores?: ProductColorOption[];
   garantia?: string;
   avaliacoes?: ProductReview[];
   formasPagamento: string[];
@@ -596,6 +603,8 @@ export interface EcommerceOrderItem {
   nome: string;
   categoria: StoreCategory;
   fotoUrl: string;
+  tamanhoSelecionado?: string;
+  corSelecionada?: string;
   quantidade: number;
   precoUnitario: number;
   subtotal: number;

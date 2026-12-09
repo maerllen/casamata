@@ -27,6 +27,7 @@ import {
   type CourseEnrollment,
   type Instructor,
   type MediaItem,
+  type ProductColorOption,
   type ProductFeature,
   type ProductMediaItem,
   type SiteSettings,
@@ -1217,6 +1218,17 @@ export function CalendarCoursesPanel({
 // 3. VENDA — GESTÃO DA LOJA VIRTUAL
 // =========================================================================
 const PAYMENT_OPTIONS = ['PIX', 'Cartão até 12x', 'Cartão até 6x', 'Débito', 'Boleto', 'Dinheiro'];
+const SIZE_PRESETS = ['PP', 'P', 'M', 'G', 'GG', 'XG', 'Único', '38', '40', '42', '44'];
+const COLOR_PRESETS: ProductColorOption[] = [
+  { nome: 'Preto', hex: '#18181B' },
+  { nome: 'Branco', hex: '#F8FAFC' },
+  { nome: 'Verde Oliva', hex: '#4B5320' },
+  { nome: 'Coyote Tan', hex: '#A68A64' },
+  { nome: 'Grafite', hex: '#3F3F46' },
+  { nome: 'Azul Marinho', hex: '#1E3A5F' },
+  { nome: 'Terracota', hex: '#C95B2B' },
+  { nome: 'Vermelho', hex: '#B91C1C' },
+];
 
 export function StoreSalesPanel({
   theme,
@@ -1245,6 +1257,8 @@ export function StoreSalesPanel({
     fotoUrl: '/src/assets/images/loja_equipamentos_taticos_1796825527263.jpg',
     galeriaMidia: [] as ProductMediaItem[],
     caracteristicas: [] as ProductFeature[],
+    tamanhos: [] as string[],
+    cores: [] as ProductColorOption[],
     garantia:
       'Garantia oficial de 12 meses contra defeitos de fabricação. Troca ou devolução garantida em até 7 dias corridos após o recebimento (CDC).',
     formasPagamento: ['PIX', 'Cartão até 12x', 'Débito'],
@@ -1257,6 +1271,9 @@ export function StoreSalesPanel({
   const [newGalleryCaption, setNewGalleryCaption] = useState('');
   const [newFeatLabel, setNewFeatLabel] = useState('');
   const [newFeatValue, setNewFeatValue] = useState('');
+  const [newSizeInput, setNewSizeInput] = useState('');
+  const [newColorName, setNewColorName] = useState('');
+  const [newColorHex, setNewColorHex] = useState('#18181B');
   const [editingProductId, setEditingProductId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [expandedReviewsId, setExpandedReviewsId] = useState<string | null>(null);
@@ -1271,6 +1288,71 @@ export function StoreSalesPanel({
         : [...prev.formasPagamento, p];
       return { ...prev, formasPagamento: next.length > 0 ? next : ['PIX'] };
     });
+  };
+
+  const toggleSize = (size: string) => {
+    const clean = size.trim();
+    if (!clean) return;
+    setForm((prev) => {
+      const exists = prev.tamanhos.some((s) => s.toLowerCase() === clean.toLowerCase());
+      return {
+        ...prev,
+        tamanhos: exists
+          ? prev.tamanhos.filter((s) => s.toLowerCase() !== clean.toLowerCase())
+          : [...prev.tamanhos, clean],
+      };
+    });
+  };
+
+  const handleAddCustomSize = () => {
+    const clean = newSizeInput.trim();
+    if (!clean) return;
+    setForm((prev) => {
+      if (prev.tamanhos.some((s) => s.toLowerCase() === clean.toLowerCase())) return prev;
+      return { ...prev, tamanhos: [...prev.tamanhos, clean] };
+    });
+    setNewSizeInput('');
+  };
+
+  const handleRemoveSize = (size: string) => {
+    setForm((prev) => ({
+      ...prev,
+      tamanhos: prev.tamanhos.filter((s) => s !== size),
+    }));
+  };
+
+  const togglePresetColor = (preset: ProductColorOption) => {
+    setForm((prev) => {
+      const exists = prev.cores.some(
+        (c) => c.nome.toLowerCase() === preset.nome.toLowerCase() || c.hex.toUpperCase() === preset.hex.toUpperCase()
+      );
+      return {
+        ...prev,
+        cores: exists
+          ? prev.cores.filter(
+              (c) => c.nome.toLowerCase() !== preset.nome.toLowerCase() && c.hex.toUpperCase() !== preset.hex.toUpperCase()
+            )
+          : [...prev.cores, preset],
+      };
+    });
+  };
+
+  const handleAddCustomColor = () => {
+    const nome = newColorName.trim();
+    const hex = newColorHex.trim().toUpperCase();
+    if (!nome || !/^#[0-9A-F]{6}$/.test(hex)) return;
+    setForm((prev) => {
+      if (prev.cores.some((c) => c.nome.toLowerCase() === nome.toLowerCase())) return prev;
+      return { ...prev, cores: [...prev.cores, { nome, hex }] };
+    });
+    setNewColorName('');
+  };
+
+  const handleRemoveColor = (index: number) => {
+    setForm((prev) => ({
+      ...prev,
+      cores: prev.cores.filter((_, i) => i !== index),
+    }));
   };
 
   const handleAddGalleryItem = () => {
@@ -1329,6 +1411,8 @@ export function StoreSalesPanel({
       garantia: form.garantia.trim(),
       galeriaMidia: form.galeriaMidia,
       caracteristicas: form.caracteristicas,
+      tamanhos: form.tamanhos,
+      cores: form.cores,
       preco: Number(form.preco),
       precoPromocional: form.precoPromocional ? Number(form.precoPromocional) : '',
       estoque: Number(form.estoque),
@@ -1345,7 +1429,7 @@ export function StoreSalesPanel({
           body: payload,
         });
         setEditingProductId(null);
-        setMsg('Produto, galeria de fotos/vídeos e ficha técnica atualizados na Loja Virtual!');
+        setMsg('Produto, galeria, variações e ficha técnica atualizados na Loja Virtual!');
       } else {
         await apiRequest('/api/store', {
           method: 'POST',
@@ -1529,6 +1613,195 @@ export function StoreSalesPanel({
                 className="w-full px-2.5 py-2 text-sm rounded-lg border bg-transparent font-mono-num"
                 style={{ borderColor: theme.surfaceBorder }}
               />
+            </div>
+          </div>
+
+          {/* Optional Variants: Sizes & Color Palette */}
+          <div
+            className="rounded-lg border p-3.5 space-y-4"
+            style={{ borderColor: theme.surfaceBorder }}
+          >
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold uppercase tracking-wider" style={{ color: theme.textPrimary }}>
+                  Tamanhos & Paleta de Cores (Opcionais)
+                </span>
+              </div>
+              <p className="text-[11px] mt-0.5" style={{ color: theme.textMuted }}>
+                Deixe vazio para itens sem variação — na loja, opções de tamanho e paleta de cores só aparecem quando cadastradas.
+              </p>
+            </div>
+
+            {/* Sizes */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-xs font-semibold">
+                <span>Tamanhos Disponíveis</span>
+                <span className="text-[11px] font-mono-num" style={{ color: theme.textMuted }}>
+                  {form.tamanhos.length} cadastrado(s)
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {SIZE_PRESETS.map((sz) => {
+                  const active = form.tamanhos.some((s) => s.toLowerCase() === sz.toLowerCase());
+                  return (
+                    <button
+                      key={sz}
+                      type="button"
+                      onClick={() => toggleSize(sz)}
+                      className="px-2.5 py-1 rounded text-[11px] font-semibold border cursor-pointer transition-colors"
+                      style={{
+                        backgroundColor: active ? theme.accent : 'transparent',
+                        color: active ? '#FFFFFF' : theme.textMuted,
+                        borderColor: active ? theme.accent : theme.surfaceBorder,
+                      }}
+                    >
+                      {sz}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="flex gap-2">
+                <input
+                  value={newSizeInput}
+                  onChange={(e) => setNewSizeInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddCustomSize();
+                    }
+                  }}
+                  placeholder="Outro tamanho (ex: 46, G1, 10cm)"
+                  className="flex-1 px-2.5 py-1.5 text-xs rounded-lg border bg-transparent"
+                  style={{ borderColor: theme.surfaceBorder }}
+                />
+                <button
+                  type="button"
+                  onClick={handleAddCustomSize}
+                  disabled={!newSizeInput.trim()}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer disabled:opacity-40 whitespace-nowrap"
+                  style={{ borderColor: theme.accent, color: theme.accent }}
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Incluir
+                </button>
+              </div>
+              {form.tamanhos.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                  {form.tamanhos.map((sz) => (
+                    <span
+                      key={sz}
+                      className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded border text-[11px] font-semibold"
+                      style={{ borderColor: theme.surfaceBorder, backgroundColor: theme.pageBg }}
+                    >
+                      {sz}
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveSize(sz)}
+                        className="text-red-500 hover:opacity-80 cursor-pointer leading-none"
+                        aria-label={`Remover tamanho ${sz}`}
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Color Palette */}
+            <div className="space-y-2 pt-3 border-t" style={{ borderColor: theme.surfaceBorder }}>
+              <div className="flex items-center justify-between text-xs font-semibold">
+                <span>Paleta de Cores</span>
+                <span className="text-[11px] font-mono-num" style={{ color: theme.textMuted }}>
+                  {form.cores.length} cor(es)
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {COLOR_PRESETS.map((preset) => {
+                  const active = form.cores.some(
+                    (c) =>
+                      c.nome.toLowerCase() === preset.nome.toLowerCase() ||
+                      c.hex.toUpperCase() === preset.hex.toUpperCase()
+                  );
+                  return (
+                    <button
+                      key={preset.nome}
+                      type="button"
+                      onClick={() => togglePresetColor(preset)}
+                      className="inline-flex items-center gap-1.5 px-2 py-1 rounded text-[11px] font-medium border cursor-pointer transition-colors"
+                      style={{
+                        backgroundColor: active ? theme.accentSoft : 'transparent',
+                        color: active ? theme.textPrimary : theme.textMuted,
+                        borderColor: active ? theme.accent : theme.surfaceBorder,
+                      }}
+                    >
+                      <span
+                        className="w-3 h-3 rounded-full border border-black/25 shrink-0"
+                        style={{ backgroundColor: preset.hex }}
+                      />
+                      <span>{preset.nome}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="color"
+                  value={newColorHex}
+                  onChange={(e) => setNewColorHex(e.target.value.toUpperCase())}
+                  title="Escolher cor personalizada"
+                  className="w-9 h-8 p-0.5 rounded border cursor-pointer bg-transparent shrink-0"
+                  style={{ borderColor: theme.surfaceBorder }}
+                />
+                <input
+                  value={newColorName}
+                  onChange={(e) => setNewColorName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddCustomColor();
+                    }
+                  }}
+                  placeholder="Nome da cor personalizada (ex: Camuflado)"
+                  className="flex-1 px-2.5 py-1.5 text-xs rounded-lg border bg-transparent"
+                  style={{ borderColor: theme.surfaceBorder }}
+                />
+                <button
+                  type="button"
+                  onClick={handleAddCustomColor}
+                  disabled={!newColorName.trim()}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer disabled:opacity-40 whitespace-nowrap"
+                  style={{ borderColor: theme.accent, color: theme.accent }}
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Cor
+                </button>
+              </div>
+              {form.cores.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                  {form.cores.map((cor, idx) => (
+                    <span
+                      key={`${cor.nome}-${cor.hex}-${idx}`}
+                      className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded border text-[11px] font-medium"
+                      style={{ borderColor: theme.surfaceBorder, backgroundColor: theme.pageBg }}
+                    >
+                      <span
+                        className="w-3 h-3 rounded-full border border-black/25 shrink-0"
+                        style={{ backgroundColor: cor.hex }}
+                      />
+                      <span>{cor.nome}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveColor(idx)}
+                        className="text-red-500 hover:opacity-80 cursor-pointer leading-none"
+                        aria-label={`Remover cor ${cor.nome}`}
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
 
@@ -1891,6 +2164,25 @@ export function StoreSalesPanel({
                           </span>
                         )}
                       </div>
+                      {((p.cores && p.cores.length > 0) || (p.tamanhos && p.tamanhos.length > 0)) && (
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 mt-1 text-[11px]" style={{ color: theme.textMuted }}>
+                          {p.cores && p.cores.length > 0 && (
+                            <span className="inline-flex items-center gap-1">
+                              {p.cores.map((c) => (
+                                <span
+                                  key={`${c.nome}-${c.hex}`}
+                                  title={c.nome}
+                                  className="w-3 h-3 rounded-full border border-black/25 inline-block"
+                                  style={{ backgroundColor: c.hex }}
+                                />
+                              ))}
+                            </span>
+                          )}
+                          {p.tamanhos && p.tamanhos.length > 0 && (
+                            <span>Tam: {p.tamanhos.join(' · ')}</span>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
@@ -1926,6 +2218,8 @@ export function StoreSalesPanel({
                           fotoUrl: p.fotoUrl,
                           galeriaMidia: p.galeriaMidia || [],
                           caracteristicas: p.caracteristicas || [],
+                          tamanhos: p.tamanhos || [],
+                          cores: p.cores || [],
                           garantia: p.garantia || '',
                           formasPagamento: p.formasPagamento?.length ? p.formasPagamento : ['PIX'],
                           destaque: Boolean(p.destaque),

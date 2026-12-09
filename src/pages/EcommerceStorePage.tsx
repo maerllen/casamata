@@ -51,6 +51,16 @@ import { isVideoUrl, MediaAsset } from '../portal/ImageField';
 export interface CartEntry {
   productId: string;
   quantidade: number;
+  tamanhoSelecionado?: string;
+  corSelecionada?: string;
+}
+
+export function getCartLineKey(entry: {
+  productId: string;
+  tamanhoSelecionado?: string;
+  corSelecionada?: string;
+}): string {
+  return `${entry.productId}::${entry.tamanhoSelecionado || ''}::${entry.corSelecionada || ''}`;
 }
 
 interface EcommerceStorePageProps {
@@ -60,9 +70,13 @@ interface EcommerceStorePageProps {
   ecommerceConfig?: PublicEcommerceConfig;
   currentUser: UserPublic | null;
   cart: CartEntry[];
-  onAddToCart: (product: StoreProduct, quantidade?: number) => void;
-  onUpdateCartQty: (productId: string, quantidade: number) => void;
-  onRemoveFromCart: (productId: string) => void;
+  onAddToCart: (
+    product: StoreProduct,
+    quantidade?: number,
+    variant?: { tamanhoSelecionado?: string; corSelecionada?: string }
+  ) => void;
+  onUpdateCartQty: (lineKey: string, quantidade: number) => void;
+  onRemoveFromCart: (lineKey: string) => void;
   onClearCart: () => void;
   cartDrawerOpen: boolean;
   onSetCartDrawerOpen: (open: boolean) => void;
@@ -162,6 +176,8 @@ export function EcommerceStorePage({
   const [pdpActiveMediaIdx, setPdpActiveMediaIdx] = useState(0);
   const [pdpActiveTab, setPdpActiveTab] = useState<PdpTab>('descricao');
   const [pdpQty, setPdpQty] = useState(1);
+  const [pdpSelectedSize, setPdpSelectedSize] = useState<string | undefined>(undefined);
+  const [pdpSelectedColor, setPdpSelectedColor] = useState<string | undefined>(undefined);
   const [pdpCep, setPdpCep] = useState('');
   const [pdpQuote, setPdpQuote] = useState<ShippingQuoteResponse | null>(null);
   const [pdpQuoteLoading, setPdpQuoteLoading] = useState(false);
@@ -252,11 +268,21 @@ export function EcommerceStorePage({
     }
   }, [currentUser]);
 
-  const openProductDetail = (prod: StoreProduct, initialTab: PdpTab = 'descricao') => {
+  const openProductDetail = (
+    prod: StoreProduct,
+    initialTab: PdpTab = 'descricao',
+    preselect?: { tamanho?: string; cor?: string }
+  ) => {
     setSelectedProductId(prod.id);
     setPdpActiveMediaIdx(0);
     setPdpActiveTab(initialTab);
     setPdpQty(1);
+    setPdpSelectedSize(
+      preselect?.tamanho || (prod.tamanhos && prod.tamanhos.length > 0 ? prod.tamanhos[0] : undefined)
+    );
+    setPdpSelectedColor(
+      preselect?.cor || (prod.cores && prod.cores.length > 0 ? prod.cores[0].nome : undefined)
+    );
     setPdpQuote(null);
     setPdpQuoteError(null);
     setReviewMsg(null);
@@ -294,8 +320,11 @@ export function EcommerceStorePage({
         if (!product) return null;
         const unitPrice = getEffectiveProductPrice(product);
         return {
+          lineKey: getCartLineKey(entry),
           product,
           quantidade: entry.quantidade,
+          tamanhoSelecionado: entry.tamanhoSelecionado,
+          corSelecionada: entry.corSelecionada,
           unitPrice,
           subtotal: Number((unitPrice * entry.quantidade).toFixed(2)),
         };
@@ -351,8 +380,13 @@ export function EcommerceStorePage({
     });
   }, [storeProducts, selectedCat, selectedSubcat, search, sortBy]);
 
-  const triggerAddToCart = (product: StoreProduct, qty = 1, openDrawer = false) => {
-    onAddToCart(product, qty);
+  const triggerAddToCart = (
+    product: StoreProduct,
+    qty = 1,
+    openDrawer = false,
+    variant?: { tamanhoSelecionado?: string; corSelecionada?: string }
+  ) => {
+    onAddToCart(product, qty, variant);
     setAddedFeedbackId(product.id);
     window.setTimeout(() => {
       setAddedFeedbackId((prev) => (prev === product.id ? null : prev));
@@ -620,7 +654,12 @@ export function EcommerceStorePage({
       const res = await apiRequest<{ order: EcommerceOrder }>('/api/ecommerce/orders', {
         method: 'POST',
         body: {
-          items: resolvedCart.map((i) => ({ productId: i.product.id, quantidade: i.quantidade })),
+          items: resolvedCart.map((i) => ({
+            productId: i.product.id,
+            quantidade: i.quantidade,
+            tamanhoSelecionado: i.tamanhoSelecionado,
+            corSelecionada: i.corSelecionada,
+          })),
           clienteNome,
           clienteCpf,
           clienteEmail,
@@ -937,14 +976,20 @@ export function EcommerceStorePage({
           </div>
 
           <div className="divide-y border-t pt-4" style={{ borderColor: theme.surfaceBorder }}>
-            {confirmedOrder.items.map((it) => (
-              <div key={it.productId} className="py-2.5 flex items-center justify-between gap-4 text-xs">
+            {confirmedOrder.items.map((it, idx) => (
+              <div
+                key={`${it.productId}-${it.tamanhoSelecionado || ''}-${it.corSelecionada || ''}-${idx}`}
+                className="py-2.5 flex items-center justify-between gap-4 text-xs"
+              >
                 <div>
                   <div className="font-semibold" style={{ color: theme.textPrimary }}>
                     {it.quantidade}x {it.nome}
                   </div>
                   <div style={{ color: theme.textMuted }}>
-                    {it.categoria} · Unitário: {formatCurrency(it.precoUnitario)}
+                    {it.categoria}
+                    {it.corSelecionada ? ` · Cor: ${it.corSelecionada}` : ''}
+                    {it.tamanhoSelecionado ? ` · Tam: ${it.tamanhoSelecionado}` : ''}
+                    {' · '}Unitário: {formatCurrency(it.precoUnitario)}
                   </div>
                 </div>
                 <div className="font-mono-num font-semibold">{formatCurrency(it.subtotal)}</div>
@@ -1569,9 +1614,16 @@ export function EcommerceStorePage({
               <h2 className="font-display text-xl font-bold">Resumo do Pedido</h2>
               <div className="divide-y max-h-72 overflow-y-auto" style={{ borderColor: theme.surfaceBorder }}>
                 {resolvedCart.map((item) => (
-                  <div key={item.product.id} className="py-3 flex items-center justify-between gap-3 text-xs">
+                  <div key={item.lineKey} className="py-3 flex items-center justify-between gap-3 text-xs">
                     <div className="min-w-0">
                       <div className="font-semibold truncate">{item.product.nome}</div>
+                      {(item.corSelecionada || item.tamanhoSelecionado) && (
+                        <div className="text-[11px]" style={{ color: theme.accent }}>
+                          {[item.corSelecionada ? `Cor: ${item.corSelecionada}` : null, item.tamanhoSelecionado ? `Tam: ${item.tamanhoSelecionado}` : null]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </div>
+                      )}
                       <div style={{ color: theme.textMuted }}>
                         Qtd: {item.quantidade} × {formatCurrency(item.unitPrice)}
                       </div>
@@ -1847,7 +1899,7 @@ export function EcommerceStorePage({
           Nenhum produto encontrado para os filtros selecionados.
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
           {filteredProducts.map((prod) => {
             const effectivePrice = getEffectiveProductPrice(prod);
             const pixPrice =
@@ -1860,39 +1912,43 @@ export function EcommerceStorePage({
             const justAdded = addedFeedbackId === prod.id;
             const rating = getRatingStats(prod);
             const extraMedia = prod.galeriaMidia?.length || 0;
+            const hasColors = Boolean(prod.cores && prod.cores.length > 0);
+            const hasSizes = Boolean(prod.tamanhos && prod.tamanhos.length > 0);
+            const hasVariants = hasColors || hasSizes;
 
             return (
               <article
                 key={prod.id}
-                className="rounded-xl border overflow-hidden flex flex-col justify-between transition-transform duration-150 hover:-translate-y-0.5"
+                className="rounded-xl border overflow-hidden flex flex-col justify-between transition-transform duration-150 hover:-translate-y-0.5 group"
                 style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder }}
               >
                 <div>
                   <button
                     type="button"
                     onClick={() => openProductDetail(prod)}
-                    className="block w-full aspect-[4/3] overflow-hidden cursor-pointer text-left relative"
+                    className="block w-full h-48 sm:h-52 overflow-hidden cursor-pointer text-left relative flex items-center justify-center"
+                    style={{ backgroundColor: theme.isDark ? 'rgba(255,255,255,0.03)' : '#F2F2F4' }}
                   >
                     <MediaAsset
                       src={prod.fotoUrl}
                       alt={prod.nome}
                       controls={false}
                       muted
-                      className="w-full h-full object-cover"
+                      className="w-full h-full object-cover object-center transition-transform duration-300 group-hover:scale-[1.03]"
                     />
                     {extraMedia > 0 && (
-                      <span className="absolute bottom-2.5 right-2.5 px-2 py-0.5 rounded bg-black/70 text-white text-[10px] font-semibold">
+                      <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded bg-black/70 text-white text-[10px] font-semibold">
                         +{extraMedia} foto/vídeo
                       </span>
                     )}
                   </button>
 
-                  <div className="p-5 space-y-2">
-                    <div className="text-xs flex items-center justify-between gap-2" style={{ color: theme.textMuted }}>
+                  <div className="p-4 space-y-2">
+                    <div className="text-[11px] flex items-center justify-between gap-2" style={{ color: theme.textMuted }}>
                       <span className="truncate">
                         <strong style={{ color: theme.accent }}>{prod.categoria}</strong>
                         {prod.subcategoria ? ` › ${prod.subcategoria}` : ''}
-                        {controlled && ' · Retirada c/ CR'}
+                        {controlled && ' · CR'}
                       </span>
                       <span className="font-mono-num shrink-0">
                         {isService ? 'Serviço' : prod.estoque > 0 ? `${prod.estoque} disp.` : 'Esgotado'}
@@ -1902,26 +1958,26 @@ export function EcommerceStorePage({
                     <button
                       type="button"
                       onClick={() => openProductDetail(prod)}
-                      className="text-left cursor-pointer hover:opacity-80"
+                      className="text-left cursor-pointer hover:opacity-80 block w-full"
                     >
-                      <h2 className="font-display text-xl font-bold leading-snug" style={{ color: theme.textPrimary }}>
+                      <h2 className="font-display text-lg font-bold leading-snug line-clamp-2" style={{ color: theme.textPrimary }}>
                         {prod.nome}
                       </h2>
                     </button>
 
-                    <div className="flex flex-wrap items-center gap-x-2 text-xs" style={{ color: theme.textMuted }}>
+                    <div className="flex flex-wrap items-center gap-x-2 text-[11px]" style={{ color: theme.textMuted }}>
                       {rating.count > 0 ? (
                         <button
                           type="button"
                           onClick={() => openProductDetail(prod, 'avaliacoes')}
                           className="inline-flex items-center gap-1 font-semibold text-amber-500 cursor-pointer hover:underline"
                         >
-                          <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                          <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
                           <span className="font-mono-num">{rating.avg.toFixed(1)}</span>
                           <span style={{ color: theme.textMuted }}>({rating.count})</span>
                         </button>
                       ) : (
-                        <span>Sem avaliações ainda</span>
+                        <span>Sem avaliações</span>
                       )}
                       {prod.calibreOuEspecificacao && (
                         <>
@@ -1934,13 +1990,44 @@ export function EcommerceStorePage({
                     <p className="text-xs leading-relaxed line-clamp-2" style={{ color: theme.textMuted }}>
                       {prod.descricao}
                     </p>
+
+                    {/* Strict conditional display: color palette & sizes ONLY render when registered */}
+                    {hasVariants && (
+                      <div className="pt-1 space-y-1.5">
+                        {hasColors && prod.cores && (
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            {prod.cores.slice(0, 6).map((cor) => (
+                              <button
+                                key={`${cor.nome}-${cor.hex}`}
+                                type="button"
+                                title={`Ver na cor ${cor.nome}`}
+                                aria-label={`Cor ${cor.nome}`}
+                                onClick={() => openProductDetail(prod, 'descricao', { cor: cor.nome })}
+                                className="w-4 h-4 rounded-full border border-black/25 dark:border-white/30 cursor-pointer transition-transform hover:scale-110"
+                                style={{ backgroundColor: cor.hex }}
+                              />
+                            ))}
+                            {prod.cores.length > 6 && (
+                              <span className="text-[10px] font-mono-num" style={{ color: theme.textMuted }}>
+                                +{prod.cores.length - 6}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                        {hasSizes && prod.tamanhos && (
+                          <div className="text-[11px] truncate" style={{ color: theme.textMuted }}>
+                            Tam: <span style={{ color: theme.textPrimary }}>{prod.tamanhos.join(' · ')}</span>
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
 
-                <div className="p-5 pt-4 border-t space-y-3" style={{ borderColor: theme.surfaceBorder }}>
+                <div className="p-4 pt-3 border-t space-y-2.5" style={{ borderColor: theme.surfaceBorder }}>
                   <div className="space-y-0.5 font-mono-num">
                     <div className="flex items-baseline gap-2">
-                      <span className="text-2xl font-bold" style={{ color: theme.accent }}>
+                      <span className="text-xl font-bold" style={{ color: theme.accent }}>
                         {formatCurrency(effectivePrice)}
                       </span>
                       {prod.precoPromocional && (
@@ -1949,35 +2036,45 @@ export function EcommerceStorePage({
                         </span>
                       )}
                     </div>
-                    <div className="text-xs" style={{ color: theme.textMuted }}>
+                    <div className="text-[11px] leading-snug" style={{ color: theme.textMuted }}>
                       {cfg.descontoPixPercentual > 0 && (
                         <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
                           {formatCurrency(pixPrice)} no PIX
                         </span>
                       )}
                       {cfg.descontoPixPercentual > 0 && ' · '}
-                      ou até {cfg.maxParcelasSemJuros}x de {formatCurrency(effectivePrice / cfg.maxParcelasSemJuros)} s/ juros
+                      até {cfg.maxParcelasSemJuros}x s/ juros
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-5 gap-2">
+                  <div className="grid grid-cols-5 gap-1.5">
                     <button
                       type="button"
                       disabled={outOfStock}
-                      onClick={() => triggerAddToCart(prod, 1, false)}
-                      className="col-span-3 inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg text-xs font-semibold text-white transition-opacity hover:opacity-95 cursor-pointer disabled:opacity-40 whitespace-nowrap"
+                      onClick={() =>
+                        hasVariants
+                          ? openProductDetail(prod)
+                          : triggerAddToCart(prod, 1, false)
+                      }
+                      className="col-span-3 inline-flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-semibold text-white transition-opacity hover:opacity-95 cursor-pointer disabled:opacity-40 whitespace-nowrap"
                       style={{ backgroundColor: justAdded ? '#15803D' : theme.accent }}
                     >
                       {justAdded ? <Check className="w-3.5 h-3.5" /> : <ShoppingCart className="w-3.5 h-3.5" />}
-                      {outOfStock ? 'Indisponível' : justAdded ? 'Adicionado!' : 'Adicionar'}
+                      {outOfStock
+                        ? 'Indisponível'
+                        : justAdded
+                          ? 'Adicionado!'
+                          : hasVariants
+                            ? 'Escolher'
+                            : 'Adicionar'}
                     </button>
                     <button
                       type="button"
                       onClick={() => openProductDetail(prod)}
-                      className="col-span-2 py-2.5 px-3 rounded-lg text-xs font-semibold border cursor-pointer hover:opacity-80 whitespace-nowrap"
+                      className="col-span-2 py-2 px-2.5 rounded-lg text-xs font-semibold border cursor-pointer hover:opacity-80 whitespace-nowrap"
                       style={{ borderColor: theme.surfaceBorder, color: theme.textPrimary }}
                     >
-                      Ver Detalhes
+                      Detalhes
                     </button>
                   </div>
                 </div>
@@ -2021,7 +2118,13 @@ export function EcommerceStorePage({
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 p-6">
               {/* Media Gallery */}
               <div className="lg:col-span-6 space-y-3">
-                <div className="aspect-[4/3] rounded-lg overflow-hidden border bg-black/10" style={{ borderColor: theme.surfaceBorder }}>
+                <div
+                  className="h-[260px] sm:h-[320px] md:h-[350px] w-full rounded-xl overflow-hidden border flex items-center justify-center p-2"
+                  style={{
+                    borderColor: theme.surfaceBorder,
+                    backgroundColor: theme.isDark ? 'rgba(0,0,0,0.28)' : '#F5F5F7',
+                  }}
+                >
                   {activePdpMedia && (
                     <MediaAsset
                       key={activePdpMedia.url}
@@ -2029,7 +2132,7 @@ export function EcommerceStorePage({
                       alt={activePdpMedia.legenda || selectedProduct.nome}
                       controls={activePdpMedia.tipo === 'video' || isVideoUrl(activePdpMedia.url)}
                       muted={false}
-                      className="w-full h-full object-cover"
+                      className="max-h-full max-w-full w-auto h-auto object-contain rounded-lg"
                     />
                   )}
                 </div>
@@ -2041,7 +2144,7 @@ export function EcommerceStorePage({
                 )}
 
                 {pdpMediaItems.length > 1 && (
-                  <div className="grid grid-cols-5 gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     {pdpMediaItems.map((media, idx) => {
                       const active = idx === pdpActiveMediaIdx;
                       const isVid = media.tipo === 'video' || isVideoUrl(media.url);
@@ -2050,7 +2153,7 @@ export function EcommerceStorePage({
                           key={media.id}
                           type="button"
                           onClick={() => setPdpActiveMediaIdx(idx)}
-                          className="relative aspect-square rounded-lg overflow-hidden border-2 cursor-pointer bg-black/15"
+                          className="relative w-14 h-14 rounded-lg overflow-hidden border-2 cursor-pointer bg-black/15 shrink-0"
                           style={{ borderColor: active ? theme.accent : theme.surfaceBorder }}
                         >
                           <MediaAsset
@@ -2131,6 +2234,76 @@ export function EcommerceStorePage({
                   </div>
                 </div>
 
+                {/* Strict Conditional Color Palette Selector — ONLY rendered if colors exist */}
+                {selectedProduct.cores && selectedProduct.cores.length > 0 && (
+                  <div className="space-y-2">
+                    <div className="text-xs font-semibold">
+                      Cor:{' '}
+                      <span style={{ color: theme.accent }}>
+                        {pdpSelectedColor || selectedProduct.cores[0].nome}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {selectedProduct.cores.map((cor) => {
+                        const active = (pdpSelectedColor || selectedProduct.cores![0].nome) === cor.nome;
+                        return (
+                          <button
+                            key={`${cor.nome}-${cor.hex}`}
+                            type="button"
+                            title={cor.nome}
+                            aria-label={`Selecionar cor ${cor.nome}`}
+                            onClick={() => setPdpSelectedColor(cor.nome)}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium cursor-pointer transition-colors"
+                            style={{
+                              borderColor: active ? theme.accent : theme.surfaceBorder,
+                              backgroundColor: active ? theme.accentSoft : 'transparent',
+                              color: theme.textPrimary,
+                            }}
+                          >
+                            <span
+                              className="w-4 h-4 rounded-full border border-black/25 dark:border-white/30 shrink-0"
+                              style={{ backgroundColor: cor.hex }}
+                            />
+                            <span>{cor.nome}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Strict Conditional Size Selector — ONLY rendered if sizes exist */}
+                {selectedProduct.tamanhos && selectedProduct.tamanhos.length > 0 && (
+                  <div className="space-y-2">
+                    <div className="text-xs font-semibold">
+                      Tamanho:{' '}
+                      <span style={{ color: theme.accent }}>
+                        {pdpSelectedSize || selectedProduct.tamanhos[0]}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {selectedProduct.tamanhos.map((sz) => {
+                        const active = (pdpSelectedSize || selectedProduct.tamanhos![0]) === sz;
+                        return (
+                          <button
+                            key={sz}
+                            type="button"
+                            onClick={() => setPdpSelectedSize(sz)}
+                            className="min-w-[42px] h-9 px-3 rounded-lg border text-xs font-semibold cursor-pointer transition-colors"
+                            style={{
+                              backgroundColor: active ? theme.accent : 'transparent',
+                              borderColor: active ? theme.accent : theme.surfaceBorder,
+                              color: active ? '#FFFFFF' : theme.textPrimary,
+                            }}
+                          >
+                            {sz}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
                 {/* Quantity & Buy Actions */}
                 <div className="flex items-center gap-3">
                   <div
@@ -2166,7 +2339,18 @@ export function EcommerceStorePage({
                     type="button"
                     disabled={selectedProduct.categoria !== 'Serviços de Armaria' && selectedProduct.estoque <= 0}
                     onClick={() => {
-                      triggerAddToCart(selectedProduct, pdpQty, true);
+                      const chosenSize =
+                        selectedProduct.tamanhos && selectedProduct.tamanhos.length > 0
+                          ? pdpSelectedSize || selectedProduct.tamanhos[0]
+                          : undefined;
+                      const chosenColor =
+                        selectedProduct.cores && selectedProduct.cores.length > 0
+                          ? pdpSelectedColor || selectedProduct.cores[0].nome
+                          : undefined;
+                      triggerAddToCart(selectedProduct, pdpQty, true, {
+                        tamanhoSelecionado: chosenSize,
+                        corSelecionada: chosenColor,
+                      });
                       setSelectedProductId(null);
                     }}
                     className="flex-1 py-3 px-4 rounded-lg text-xs font-semibold text-white cursor-pointer disabled:opacity-40 inline-flex items-center justify-center gap-2"
@@ -2287,6 +2471,12 @@ export function EcommerceStorePage({
                         ...(selectedProduct.sku ? [{ label: 'Código SKU', valor: selectedProduct.sku }] : []),
                         ...(selectedProduct.calibreOuEspecificacao
                           ? [{ label: 'Especificação / Calibre', valor: selectedProduct.calibreOuEspecificacao }]
+                          : []),
+                        ...(selectedProduct.cores && selectedProduct.cores.length > 0
+                          ? [{ label: 'Cores Disponíveis', valor: selectedProduct.cores.map((c) => c.nome).join(', ') }]
+                          : []),
+                        ...(selectedProduct.tamanhos && selectedProduct.tamanhos.length > 0
+                          ? [{ label: 'Tamanhos Disponíveis', valor: selectedProduct.tamanhos.join(', ') }]
                           : []),
                         ...(selectedProduct.caracteristicas || []),
                         {
@@ -2611,13 +2801,22 @@ export function EcommerceStorePage({
                 <>
                   {resolvedCart.map((item) => {
                     const isService = item.product.categoria === 'Serviços de Armaria';
+                    const totalQtySameProduct = resolvedCart
+                      .filter((c) => c.product.id === item.product.id)
+                      .reduce((acc, c) => acc + c.quantidade, 0);
                     return (
                       <div
-                        key={item.product.id}
+                        key={item.lineKey}
                         className="flex gap-3 pb-4 border-b"
                         style={{ borderColor: theme.surfaceBorder }}
                       >
-                        <div className="w-16 h-16 rounded-lg overflow-hidden shrink-0 border" style={{ borderColor: theme.surfaceBorder }}>
+                        <div
+                          className="w-16 h-16 rounded-lg overflow-hidden shrink-0 border flex items-center justify-center"
+                          style={{
+                            borderColor: theme.surfaceBorder,
+                            backgroundColor: theme.isDark ? 'rgba(255,255,255,0.04)' : '#F2F2F4',
+                          }}
+                        >
                           <MediaAsset
                             src={item.product.fotoUrl}
                             alt={item.product.nome}
@@ -2627,6 +2826,13 @@ export function EcommerceStorePage({
                         </div>
                         <div className="flex-1 min-w-0 space-y-1">
                           <div className="text-xs font-semibold leading-snug line-clamp-2">{item.product.nome}</div>
+                          {(item.corSelecionada || item.tamanhoSelecionado) && (
+                            <div className="text-[11px]" style={{ color: theme.textMuted }}>
+                              {[item.corSelecionada ? `Cor: ${item.corSelecionada}` : null, item.tamanhoSelecionado ? `Tam: ${item.tamanhoSelecionado}` : null]
+                                .filter(Boolean)
+                                .join(' · ')}
+                            </div>
+                          )}
                           <div className="text-xs font-mono-num" style={{ color: theme.accent }}>
                             {formatCurrency(item.unitPrice)}
                           </div>
@@ -2634,7 +2840,7 @@ export function EcommerceStorePage({
                             <div className="inline-flex items-center border rounded-md" style={{ borderColor: theme.surfaceBorder }}>
                               <button
                                 type="button"
-                                onClick={() => onUpdateCartQty(item.product.id, item.quantidade - 1)}
+                                onClick={() => onUpdateCartQty(item.lineKey, item.quantidade - 1)}
                                 className="p-1.5 cursor-pointer"
                                 aria-label="Reduzir"
                               >
@@ -2644,8 +2850,8 @@ export function EcommerceStorePage({
                               <button
                                 type="button"
                                 onClick={() => {
-                                  if (isService || item.quantidade < item.product.estoque) {
-                                    onUpdateCartQty(item.product.id, item.quantidade + 1);
+                                  if (isService || totalQtySameProduct < item.product.estoque) {
+                                    onUpdateCartQty(item.lineKey, item.quantidade + 1);
                                   }
                                 }}
                                 className="p-1.5 cursor-pointer"
@@ -2656,7 +2862,7 @@ export function EcommerceStorePage({
                             </div>
                             <button
                               type="button"
-                              onClick={() => onRemoveFromCart(item.product.id)}
+                              onClick={() => onRemoveFromCart(item.lineKey)}
                               className="p-1.5 text-red-500 hover:bg-red-500/10 rounded cursor-pointer"
                               aria-label="Remover item"
                             >
@@ -3018,10 +3224,17 @@ export function EcommerceStorePage({
                     </div>
 
                     <div className="border-t pt-2 space-y-1" style={{ borderColor: theme.surfaceBorder }}>
-                      {ord.items.map((it) => (
-                        <div key={it.productId} className="flex justify-between">
-                          <span>{it.quantidade}x {it.nome}</span>
-                          <span className="font-mono-num">{formatCurrency(it.subtotal)}</span>
+                      {ord.items.map((it, idx) => (
+                        <div key={`${it.productId}-${it.tamanhoSelecionado || ''}-${it.corSelecionada || ''}-${idx}`} className="flex justify-between gap-2">
+                          <span>
+                            {it.quantidade}x {it.nome}
+                            {(it.corSelecionada || it.tamanhoSelecionado) && (
+                              <span style={{ color: theme.textMuted }}>
+                                {' '}({[it.corSelecionada ? `Cor: ${it.corSelecionada}` : null, it.tamanhoSelecionado ? `Tam: ${it.tamanhoSelecionado}` : null].filter(Boolean).join(' · ')})
+                              </span>
+                            )}
+                          </span>
+                          <span className="font-mono-num shrink-0">{formatCurrency(it.subtotal)}</span>
                         </div>
                       ))}
                       <div className="flex justify-between font-bold pt-1.5 border-t" style={{ borderColor: theme.surfaceBorder }}>
@@ -3123,10 +3336,17 @@ export function EcommerceStorePage({
                   </div>
                 )}
                 <div className="border-t pt-2 space-y-1" style={{ borderColor: theme.surfaceBorder }}>
-                  {trackOrder.items.map((it) => (
-                    <div key={it.productId} className="flex justify-between">
-                      <span>{it.quantidade}x {it.nome}</span>
-                      <span className="font-mono-num">{formatCurrency(it.subtotal)}</span>
+                  {trackOrder.items.map((it, idx) => (
+                    <div key={`${it.productId}-${it.tamanhoSelecionado || ''}-${it.corSelecionada || ''}-${idx}`} className="flex justify-between gap-2">
+                      <span>
+                        {it.quantidade}x {it.nome}
+                        {(it.corSelecionada || it.tamanhoSelecionado) && (
+                          <span style={{ color: theme.textMuted }}>
+                            {' '}({[it.corSelecionada ? `Cor: ${it.corSelecionada}` : null, it.tamanhoSelecionado ? `Tam: ${it.tamanhoSelecionado}` : null].filter(Boolean).join(' · ')})
+                          </span>
+                        )}
+                      </span>
+                      <span className="font-mono-num shrink-0">{formatCurrency(it.subtotal)}</span>
                     </div>
                   ))}
                   <div className="flex justify-between font-bold pt-1.5 border-t" style={{ borderColor: theme.surfaceBorder }}>

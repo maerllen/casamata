@@ -87,12 +87,12 @@ CREATE TABLE IF NOT EXISTS `perfis` (
   `codigo` ENUM(
     'administrador',
     'filiado',
-    'consumidor',
     'venda',
     'marketing',
     'recepcao',
     'armeiro',
-    'instrutor'
+    'instrutor',
+    'consumidor'
   ) NOT NULL,
   `descricao` VARCHAR(255) NOT NULL,
   PRIMARY KEY (`codigo`)
@@ -103,12 +103,12 @@ CREATE TABLE IF NOT EXISTS `usuario_perfis` (
   `perfil_codigo` ENUM(
     'administrador',
     'filiado',
-    'consumidor',
     'venda',
     'marketing',
     'recepcao',
     'armeiro',
-    'instrutor'
+    'instrutor',
+    'consumidor'
   ) NOT NULL,
   `atribuido_em` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`usuario_id`, `perfil_codigo`),
@@ -213,6 +213,8 @@ CREATE TABLE IF NOT EXISTS `loja_produtos` (
   `foto_url` LONGTEXT DEFAULT NULL,
   `galeria_midia_json` JSON DEFAULT NULL,
   `caracteristicas_json` JSON DEFAULT NULL,
+  `tamanhos_json` JSON DEFAULT NULL,
+  `cores_json` JSON DEFAULT NULL,
   `garantia` TEXT DEFAULT NULL,
   `formas_pagamento_json` JSON NOT NULL,
   `estoque` INT UNSIGNED NOT NULL DEFAULT 0,

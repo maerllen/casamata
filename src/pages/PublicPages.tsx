@@ -358,7 +358,7 @@ export function HomePage({
           </button>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
           {featuredProducts.map((prod) => (
             <div
               key={prod.id}
@@ -366,41 +366,67 @@ export function HomePage({
               role="button"
               tabIndex={0}
               onKeyDown={(e) => e.key === 'Enter' && onNavigate('loja')}
-              className="rounded-xl border overflow-hidden cursor-pointer group"
+              className="rounded-xl border overflow-hidden cursor-pointer group flex flex-col justify-between"
               style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder }}
             >
-              <div className="aspect-[4/3] overflow-hidden">
-                <MediaAsset
-                  src={prod.fotoUrl}
-                  alt={prod.nome}
-                  muted
-                  controls={isVideoUrl(prod.fotoUrl)}
-                  className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                />
-              </div>
-              <div className="p-5">
-                <div className="text-xs mb-1" style={{ color: theme.textMuted }}>
-                  {prod.categoria} {prod.calibreOuEspecificacao ? `· ${prod.calibreOuEspecificacao}` : ''}
+              <div>
+                <div
+                  className="h-48 sm:h-52 w-full overflow-hidden flex items-center justify-center"
+                  style={{ backgroundColor: theme.isDark ? 'rgba(255,255,255,0.03)' : '#F2F2F4' }}
+                >
+                  <MediaAsset
+                    src={prod.fotoUrl}
+                    alt={prod.nome}
+                    muted
+                    controls={isVideoUrl(prod.fotoUrl)}
+                    className="w-full h-full object-cover object-center transition-transform duration-300 group-hover:scale-[1.03]"
+                  />
                 </div>
-                <h3 className="font-display text-xl font-bold leading-snug" style={{ color: theme.textPrimary }}>
-                  {prod.nome}
-                </h3>
-                <div className="mt-3 flex items-baseline gap-2.5 font-mono-num">
-                  {prod.precoPromocional ? (
-                    <>
-                      <span className="text-lg font-bold" style={{ color: theme.accent }}>
-                        {formatCurrency(prod.precoPromocional)}
-                      </span>
-                      <span className="text-xs line-through" style={{ color: theme.textMuted }}>
-                        {formatCurrency(prod.preco)}
-                      </span>
-                    </>
-                  ) : (
-                    <span className="text-lg font-bold" style={{ color: theme.accent }}>
-                      {formatCurrency(prod.preco)}
-                    </span>
+                <div className="p-4 space-y-1.5">
+                  <div className="text-xs truncate" style={{ color: theme.textMuted }}>
+                    {prod.categoria} {prod.calibreOuEspecificacao ? `· ${prod.calibreOuEspecificacao}` : ''}
+                  </div>
+                  <h3 className="font-display text-lg font-bold leading-snug line-clamp-2" style={{ color: theme.textPrimary }}>
+                    {prod.nome}
+                  </h3>
+                  {((prod.cores && prod.cores.length > 0) || (prod.tamanhos && prod.tamanhos.length > 0)) && (
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1">
+                      {prod.cores && prod.cores.length > 0 && (
+                        <div className="flex items-center gap-1" aria-label="Cores disponíveis">
+                          {prod.cores.slice(0, 5).map((cor) => (
+                            <span
+                              key={`${cor.nome}-${cor.hex}`}
+                              title={cor.nome}
+                              className="w-3.5 h-3.5 rounded-full border border-black/20 dark:border-white/25 inline-block"
+                              style={{ backgroundColor: cor.hex }}
+                            />
+                          ))}
+                        </div>
+                      )}
+                      {prod.tamanhos && prod.tamanhos.length > 0 && (
+                        <span className="text-[11px]" style={{ color: theme.textMuted }}>
+                          Tam: {prod.tamanhos.join(' · ')}
+                        </span>
+                      )}
+                    </div>
                   )}
                 </div>
+              </div>
+              <div className="px-4 pb-4 pt-1 flex items-baseline gap-2.5 font-mono-num">
+                {prod.precoPromocional ? (
+                  <>
+                    <span className="text-lg font-bold" style={{ color: theme.accent }}>
+                      {formatCurrency(prod.precoPromocional)}
+                    </span>
+                    <span className="text-xs line-through" style={{ color: theme.textMuted }}>
+                      {formatCurrency(prod.preco)}
+                    </span>
+                  </>
+                ) : (
+                  <span className="text-lg font-bold" style={{ color: theme.accent }}>
+                    {formatCurrency(prod.preco)}
+                  </span>
+                )}
               </div>
             </div>
           ))}
