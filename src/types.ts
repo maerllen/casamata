@@ -30,6 +30,20 @@ export type SiteThemeId =
   | 'outubro-rosa'
   | 'novembro-azul';
 
+export interface HeroStat {
+  value: string;
+  label: string;
+}
+
+export interface InfrastructureSpace {
+  id: string;
+  title: string;
+  subtitle: string;
+  description: string;
+  imageUrl: string;
+  archived?: boolean;
+}
+
 export interface SiteSettings {
   activeTheme: SiteThemeId;
   announcementText: string;
@@ -37,6 +51,35 @@ export interface SiteSettings {
   clubWhatsapp: string;
   clubEmail: string;
   clubAddress: string;
+  clubHours?: string;
+  footerDescription?: string;
+  heroEyebrow?: string;
+  heroTitle?: string;
+  heroSubtitle?: string;
+  heroStats?: HeroStat[];
+  pillarsTitle?: string;
+  pillarsSubtitle?: string;
+  pillarInfraImageUrl?: string;
+  pillarInfraEyebrow?: string;
+  pillarInfraTitle?: string;
+  pillarInfraDesc?: string;
+  pillarArmariaImageUrl?: string;
+  pillarArmariaEyebrow?: string;
+  pillarArmariaTitle?: string;
+  pillarArmariaDesc?: string;
+  pillarInstructorsTitle?: string;
+  pillarInstructorsDesc?: string;
+  instructorsEyebrow?: string;
+  instructorsTitle?: string;
+  instructorsSubtitle?: string;
+  infrastructureEyebrow?: string;
+  infrastructureTitle?: string;
+  infrastructureSubtitle?: string;
+  infrastructureSpaces?: InfrastructureSpace[];
+  contactEyebrow?: string;
+  contactTitle?: string;
+  contactSubtitle?: string;
+  mapAddressLabel?: string;
   wolfInteractiveEnabled: boolean;
   updatedAt: string;
 }
@@ -63,6 +106,7 @@ export interface Instructor {
   descricao: string;
   curriculo: string[];
   fotoUrl: string;
+  archived?: boolean;
 }
 
 export interface Course {
@@ -80,6 +124,7 @@ export interface Course {
   descricao: string;
   imagemUrl: string;
   status: 'aberto' | 'encerrado' | 'em-breve';
+  archived?: boolean;
 }
 
 export interface CourseEnrollment {
@@ -113,6 +158,7 @@ export interface CalendarEvent {
   local: string;
   descricao: string;
   createdBy: string;
+  archived?: boolean;
 }
 
 export type StoreCategory =
@@ -159,6 +205,7 @@ export interface MediaItem {
   thumbnailUrl?: string;
   data: string;
   descricao: string;
+  archived?: boolean;
 }
 
 export interface GunsmithSchedule {

@@ -298,7 +298,8 @@ export function PublicFooter({ theme, settings, onNavigate, onOpenAuth }: Public
               <CasamataLogo />
             </div>
             <p className="text-sm text-neutral-400 mt-4 max-w-xs leading-relaxed">
-              Clube de tiro esportivo, escola de formação, armaria especializada e loja técnica em Betim — Minas Gerais.
+              {settings.footerDescription ||
+                'Clube de tiro esportivo, escola de formação, armaria especializada e loja técnica em Betim — Minas Gerais.'}
             </p>
           </div>
 

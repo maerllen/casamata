@@ -89,16 +89,17 @@ export function HomePage({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
           <div className="lg:col-span-7 flex flex-col justify-center space-y-5">
             <p className="text-xs font-semibold uppercase tracking-widest" style={{ color: theme.accent }}>
-              Betim · Minas Gerais · Estande Indoor & Armaria
+              {settings.heroEyebrow || 'Betim · Minas Gerais · Estande Indoor & Armaria'}
             </p>
             <h1
               className="font-display font-extrabold tracking-tight leading-[1.02]"
               style={{ fontSize: 'clamp(2.5rem, 4.2vw, 3.85rem)', color: theme.textPrimary }}
             >
-              Casamata Clube de Tiro e Caça
+              {settings.heroTitle || 'Casamata Clube de Tiro e Caça'}
             </h1>
             <p className="text-base leading-relaxed max-w-xl" style={{ color: theme.textMuted }}>
-              Estrutura completa para tiro esportivo, formação com instrutores credenciados, armaria de precisão, loja técnica e controle integrado de habitualidades e provas.
+              {settings.heroSubtitle ||
+                'Estrutura completa para tiro esportivo, formação com instrutores credenciados, armaria de precisão, loja técnica e controle integrado de habitualidades e provas.'}
             </p>
             <div className="flex flex-wrap items-center gap-3 pt-2">
               <button
@@ -139,14 +140,17 @@ export function HomePage({
           className="mt-10 grid grid-cols-2 lg:grid-cols-4 gap-px rounded-xl overflow-hidden border"
           style={{ borderColor: theme.surfaceBorder, backgroundColor: theme.surfaceBorder }}
         >
-          {[
-            { value: '10 Pistas', label: 'Estande indoor climatizado com alvos automatizados' },
-            { value: '100% Credenciado', label: 'Instrutores IAT PF e arbitragem CBTP' },
-            { value: 'Armaria Própria', label: 'Manutenção, customização e rastreio completo' },
-            { value: 'Ter a Dom', label: 'Aberto das 09h às 21h em Betim — MG' },
-          ].map((stat) => (
+          {(settings.heroStats && settings.heroStats.length > 0
+            ? settings.heroStats
+            : [
+                { value: '10 Pistas', label: 'Estande indoor climatizado com alvos automatizados' },
+                { value: '100% Credenciado', label: 'Instrutores IAT PF e arbitragem CBTP' },
+                { value: 'Armaria Própria', label: 'Manutenção, customização e rastreio completo' },
+                { value: 'Ter a Dom', label: 'Aberto das 09h às 21h em Betim — MG' },
+              ]
+          ).map((stat, idx) => (
             <div
-              key={stat.value}
+              key={`${stat.value}-${idx}`}
               className="p-5"
               style={{ backgroundColor: theme.surfaceBg }}
             >
@@ -166,10 +170,11 @@ export function HomePage({
         <div className="flex items-end justify-between gap-4 mb-6">
           <div>
             <h2 className="font-display text-3xl font-bold" style={{ color: theme.textPrimary }}>
-              01. Estrutura, Armaria e Formação
+              {settings.pillarsTitle || '01. Estrutura, Armaria e Formação'}
             </h2>
             <p className="text-sm mt-1" style={{ color: theme.textMuted }}>
-              Serviços dedicados a filiados, competidores e iniciantes com acompanhamento técnico.
+              {settings.pillarsSubtitle ||
+                'Serviços dedicados a filiados, competidores e iniciantes com acompanhamento técnico.'}
             </p>
           </div>
         </div>
@@ -185,21 +190,22 @@ export function HomePage({
           >
             <div className="aspect-[16/9] overflow-hidden">
               <img
-                src="/src/assets/images/hero_estande_tiro_1796825525225.jpg"
-                alt="Estande indoor Casamata"
+                src={settings.pillarInfraImageUrl || '/src/assets/images/hero_estande_tiro_1796825525225.jpg'}
+                alt={settings.pillarInfraTitle || 'Estande indoor Casamata'}
                 referrerPolicy="no-referrer"
                 className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
               />
             </div>
             <div className="p-6">
               <div className="text-xs font-medium mb-1" style={{ color: theme.accent }}>
-                Infraestrutura · Betim / MG
+                {settings.pillarInfraEyebrow || 'Infraestrutura · Betim / MG'}
               </div>
               <h3 className="font-display text-2xl font-bold" style={{ color: theme.textPrimary }}>
-                Estandes Indoor, Sala de Aula e Lounge de Convivência
+                {settings.pillarInfraTitle || 'Estandes Indoor, Sala de Aula e Lounge de Convivência'}
               </h3>
               <p className="text-sm mt-2 leading-relaxed" style={{ color: theme.textMuted }}>
-                Acústica tratada, exaustão de alta vazão, baias individuais em aço balístico e lounge climatizado para receber atletas e familiares.
+                {settings.pillarInfraDesc ||
+                  'Acústica tratada, exaustão de alta vazão, baias individuais em aço balístico e lounge climatizado para receber atletas e familiares.'}
               </p>
             </div>
           </div>
@@ -215,21 +221,22 @@ export function HomePage({
             >
               <div className="h-44 overflow-hidden">
                 <img
-                  src="/src/assets/images/armaria_bancada_servico_1796825526444.jpg"
-                  alt="Bancada de Armaria Casamata"
+                  src={settings.pillarArmariaImageUrl || '/src/assets/images/armaria_bancada_servico_1796825526444.jpg'}
+                  alt={settings.pillarArmariaTitle || 'Bancada de Armaria Casamata'}
                   referrerPolicy="no-referrer"
                   className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                 />
               </div>
               <div className="p-5">
                 <div className="text-xs font-medium mb-1" style={{ color: theme.accent }}>
-                  Armaria Especializada
+                  {settings.pillarArmariaEyebrow || 'Armaria Especializada'}
                 </div>
                 <h3 className="font-display text-xl font-bold" style={{ color: theme.textPrimary }}>
-                  Manutenção, Customização e Agendamento de Envio
+                  {settings.pillarArmariaTitle || 'Manutenção, Customização e Agendamento de Envio'}
                 </h3>
                 <p className="text-sm mt-1.5" style={{ color: theme.textMuted }}>
-                  Solicite orçamento online ou agende a entrega do seu equipamento com protocolo completo de CRAF, SIGMA e SINARM.
+                  {settings.pillarArmariaDesc ||
+                    'Solicite orçamento online ou agende a entrega do seu equipamento com protocolo completo de CRAF, SIGMA e SINARM.'}
                 </p>
               </div>
             </div>
@@ -246,10 +253,11 @@ export function HomePage({
                 Corpo Técnico · {courses.length} cursos previstos
               </div>
               <h3 className="font-display text-xl font-bold" style={{ color: theme.textPrimary }}>
-                Instrutores Credenciados e Cursos Práticos
+                {settings.pillarInstructorsTitle || 'Instrutores Credenciados e Cursos Práticos'}
               </h3>
               <p className="text-sm mt-1.5" style={{ color: theme.textMuted }}>
-                Conheça os currículos da nossa equipe e garanta vaga nas próximas turmas de pistola, precisão e armas longas.
+                {settings.pillarInstructorsDesc ||
+                  'Conheça os currículos da nossa equipe e garanta vaga nas próximas turmas de pistola, precisão e armas longas.'}
               </p>
             </div>
           </div>
@@ -387,18 +395,19 @@ export function HomePage({
 // =========================================================================
 // 2. INSTRUTORES
 // =========================================================================
-export function InstructorsPage({ theme, instructors, onNavigate }: SharedPublicProps) {
+export function InstructorsPage({ theme, settings, instructors, onNavigate }: SharedPublicProps) {
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 space-y-10">
       <div className="max-w-3xl">
         <p className="text-xs font-semibold uppercase tracking-widest mb-2" style={{ color: theme.accent }}>
-          Corpo Técnico Casamata
+          {settings.instructorsEyebrow || 'Corpo Técnico Casamata'}
         </p>
         <h1 className="font-display text-4xl sm:text-5xl font-extrabold" style={{ color: theme.textPrimary }}>
-          Instrutores Credenciados
+          {settings.instructorsTitle || 'Instrutores Credenciados'}
         </h1>
         <p className="text-base mt-3 leading-relaxed" style={{ color: theme.textMuted }}>
-          Nossa equipe reúne profissionais credenciados pela Polícia Federal, árbitros desportivos e especialistas em segurança no estande.
+          {settings.instructorsSubtitle ||
+            'Nossa equipe reúne profissionais credenciados pela Polícia Federal, árbitros desportivos e especialistas em segurança no estande.'}
         </p>
       </div>
 
@@ -1345,55 +1354,63 @@ export function MediaPage({ theme, mediaItems }: SharedPublicProps) {
 // =========================================================================
 // 7. INFRAESTRUTURA
 // =========================================================================
-export function InfrastructurePage({ theme }: SharedPublicProps) {
-  const spaces = [
+export function InfrastructurePage({ theme, settings }: SharedPublicProps) {
+  const defaultSpaces = [
     {
+      id: 'inf-1',
       title: '01. Estande Indoor de 10 Pistas Automatizadas',
       subtitle: 'Segurança balística, conforto térmico e acústico',
       description:
         'Baias individuais revestidas em aço balístico com iluminação direcional sem reflexo, transportadores motorizados de alvos até 25 metros, piso antiderrapante e sistema contínuo de renovação e filtragem de ar.',
-      image: '/src/assets/images/hero_estande_tiro_1796825525225.jpg',
+      imageUrl: '/src/assets/images/hero_estande_tiro_1796825525225.jpg',
     },
     {
+      id: 'inf-2',
       title: '02. Lounge Climatizado, Recepção e Sala de Aula',
       subtitle: 'Acolhimento para filiados, convidados e familiares',
       description:
         'Recepção integrada com controle digital de comandas, área de convivência com visão panorâmica para o ambiente de treinamento e sala de aula equipada com recursos audiovisuais para cursos teóricos e briefings.',
-      image: '/src/assets/images/infra_clube_lounges_1796825524459.jpg',
+      imageUrl: '/src/assets/images/infra_clube_lounges_1796825524459.jpg',
     },
     {
+      id: 'inf-3',
       title: '03. Oficina de Armaria e Cofre de Alta Segurança',
       subtitle: 'Manutenção técnica e guarda controlada',
       description:
         'Bancada profissional equipada com paquímetros, torquímetros, cuba ultrassônica e ferramentas dedicadas. Controle rigoroso de entrada, movimentação e entrega de armas vinculadas a CRAF, SIGMA e SINARM.',
-      image: '/src/assets/images/armaria_bancada_servico_1796825526444.jpg',
+      imageUrl: '/src/assets/images/armaria_bancada_servico_1796825526444.jpg',
     },
   ];
+  const spaces =
+    settings.infrastructureSpaces && settings.infrastructureSpaces.length > 0
+      ? settings.infrastructureSpaces.filter((s) => !s.archived)
+      : defaultSpaces;
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 space-y-12">
       <div className="max-w-3xl">
         <p className="text-xs font-semibold uppercase tracking-widest mb-2" style={{ color: theme.accent }}>
-          Unidade Betim · Angola
+          {settings.infrastructureEyebrow || 'Unidade Betim · Angola'}
         </p>
         <h1 className="font-display text-4xl sm:text-5xl font-extrabold" style={{ color: theme.textPrimary }}>
-          Infraestrutura Casamata
+          {settings.infrastructureTitle || 'Infraestrutura Casamata'}
         </h1>
         <p className="text-base mt-3 leading-relaxed" style={{ color: theme.textMuted }}>
-          Cada ambiente foi projetado para unir rigor técnico, conforto para toda a família e segurança certificada pelos órgãos reguladores.
+          {settings.infrastructureSubtitle ||
+            'Cada ambiente foi projetado para unir rigor técnico, conforto para toda a família e segurança certificada pelos órgãos reguladores.'}
         </p>
       </div>
 
       <div className="space-y-10">
         {spaces.map((sp, i) => (
           <div
-            key={sp.title}
+            key={sp.id || sp.title}
             className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center rounded-xl border p-5 sm:p-6"
             style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder }}
           >
             <div className={`lg:col-span-6 ${i % 2 === 1 ? 'lg:order-2' : ''}`}>
               <img
-                src={sp.image}
+                src={sp.imageUrl}
                 alt={sp.title}
                 referrerPolicy="no-referrer"
                 className="w-full h-72 sm:h-80 object-cover rounded-lg"
@@ -1605,13 +1622,14 @@ export function ContactPage({ theme, settings }: SharedPublicProps) {
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 space-y-10">
       <div className="max-w-3xl">
         <p className="text-xs font-semibold uppercase tracking-widest mb-2" style={{ color: theme.accent }}>
-          Atendimento Casamata
+          {settings.contactEyebrow || 'Atendimento Casamata'}
         </p>
         <h1 className="font-display text-4xl sm:text-5xl font-extrabold" style={{ color: theme.textPrimary }}>
-          Fale Conosco
+          {settings.contactTitle || 'Fale Conosco'}
         </h1>
         <p className="text-base mt-3" style={{ color: theme.textMuted }}>
-          Tire dúvidas sobre filiação, cursos, visitas acompanhadas, documentação CR ou loja virtual.
+          {settings.contactSubtitle ||
+            'Tire dúvidas sobre filiação, cursos, visitas acompanhadas, documentação CR ou loja virtual.'}
         </p>
       </div>
 
@@ -1747,7 +1765,7 @@ export function ContactPage({ theme, settings }: SharedPublicProps) {
               </div>
               <div className="flex items-start gap-2.5">
                 <CalendarIcon className="w-4 h-4 mt-1 shrink-0" style={{ color: theme.accent }} />
-                <span>Terça a Domingo: 09h00 às 21h00</span>
+                <span>{settings.clubHours || 'Terça a Domingo: 09h00 às 21h00'}</span>
               </div>
             </div>
           </div>
@@ -1765,7 +1783,7 @@ export function ContactPage({ theme, settings }: SharedPublicProps) {
             <div className="p-3.5 text-xs flex items-center justify-between" style={{ color: theme.textMuted }}>
               <span className="inline-flex items-center gap-1.5">
                 <Shield className="w-3.5 h-3.5" style={{ color: theme.accent }} />
-                Av. Edmeia Mattos Lazzarotti, 1101 · Betim - MG
+                {settings.mapAddressLabel || 'Av. Edmeia Mattos Lazzarotti, 1101 · Betim - MG'}
               </span>
               <a
                 href="https://www.openstreetmap.org/?mlat=-19.9678&mlon=-44.1983#map=16/-19.9678/-44.1983"

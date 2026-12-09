@@ -33,7 +33,7 @@ const SESSION_SECRET =
 
 const ADMIN_ENV_PASSCODE = (process.env.ADMIN_PASSCODE || '').trim();
 
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '5mb' }));
 
 // Security headers (iframe-friendly, no X-Frame-Options blocking AI Studio preview)
 app.use((_req, res, next) => {
@@ -130,12 +130,18 @@ function cleanStr(val: unknown, max = 300): string {
 }
 
 function cleanUrl(val: unknown, fallback = ''): string {
-  const s = cleanStr(val, 500);
+  if (typeof val !== 'string') return fallback;
+  const s = val.trim();
   if (!s) return fallback;
-  if (s.startsWith('/') && !s.startsWith('//')) return s;
+  // Allow safe raster data URIs (JPEG, PNG, WebP) from admin photo uploads (never SVG)
+  if (/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(s) && s.length <= 1_500_000) {
+    return s;
+  }
+  const clipped = s.slice(0, 600);
+  if (clipped.startsWith('/') && !clipped.startsWith('//')) return clipped;
   try {
-    const parsed = new URL(s);
-    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return s;
+    const parsed = new URL(clipped);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return clipped;
   } catch {
     // ignore invalid URL
   }
@@ -222,14 +228,18 @@ app.get('/api/public/bootstrap', (_req, res) => {
   const db = loadDb();
   const adminUser = db.users.find((u) => u.roles.includes('administrador'));
   const needsAdminClaim = !ADMIN_ENV_PASSCODE && !db.adminClaimed && (!adminUser || !adminUser.passwordHash);
+  const publicSettings = {
+    ...db.settings,
+    infrastructureSpaces: (db.settings.infrastructureSpaces || []).filter((sp) => !sp.archived),
+  };
   res.json({
     needsAdminClaim,
-    settings: db.settings,
-    instructors: db.instructors,
-    courses: db.courses,
-    calendarEvents: db.calendarEvents,
+    settings: publicSettings,
+    instructors: db.instructors.filter((i) => !i.archived),
+    courses: db.courses.filter((c) => !c.archived),
+    calendarEvents: db.calendarEvents.filter((e) => !e.archived),
     storeProducts: db.storeProducts,
-    mediaItems: db.mediaItems,
+    mediaItems: db.mediaItems.filter((m) => !m.archived),
   });
 });
 
@@ -711,6 +721,130 @@ app.patch('/api/settings/theme', requireAuth, requireRoles('marketing'), (req: A
   res.json({ settings: db.settings });
 });
 
+app.patch('/api/settings/site', requireAuth, requireRoles('administrador'), (req: AuthedRequest, res) => {
+  const db = loadDb();
+  const b = req.body || {};
+
+  if (typeof b.announcementText === 'string') db.settings.announcementText = cleanStr(b.announcementText, 240);
+  if (typeof b.clubPhone === 'string') db.settings.clubPhone = formatPhoneServer(b.clubPhone) || cleanStr(b.clubPhone, 32);
+  if (typeof b.clubWhatsapp === 'string') db.settings.clubWhatsapp = cleanStr(b.clubWhatsapp, 32).replace(/\D/g, '') || db.settings.clubWhatsapp;
+  if (typeof b.clubEmail === 'string' && b.clubEmail.trim()) db.settings.clubEmail = cleanStr(b.clubEmail, 140);
+  if (typeof b.clubAddress === 'string') db.settings.clubAddress = cleanStr(b.clubAddress, 240);
+  if (typeof b.clubHours === 'string') db.settings.clubHours = cleanStr(b.clubHours, 120);
+  if (typeof b.footerDescription === 'string') db.settings.footerDescription = cleanStr(b.footerDescription, 400);
+
+  if (typeof b.heroEyebrow === 'string') db.settings.heroEyebrow = cleanStr(b.heroEyebrow, 140);
+  if (typeof b.heroTitle === 'string') db.settings.heroTitle = cleanStr(b.heroTitle, 140);
+  if (typeof b.heroSubtitle === 'string') db.settings.heroSubtitle = cleanStr(b.heroSubtitle, 500);
+  if (Array.isArray(b.heroStats)) {
+    db.settings.heroStats = b.heroStats
+      .slice(0, 8)
+      .map((st: Record<string, unknown>) => ({
+        value: cleanStr(st?.value, 60),
+        label: cleanStr(st?.label, 140),
+      }))
+      .filter((st: { value: string; label: string }) => st.value || st.label);
+  }
+
+  if (typeof b.pillarsTitle === 'string') db.settings.pillarsTitle = cleanStr(b.pillarsTitle, 140);
+  if (typeof b.pillarsSubtitle === 'string') db.settings.pillarsSubtitle = cleanStr(b.pillarsSubtitle, 240);
+  if (typeof b.pillarInfraImageUrl === 'string') {
+    db.settings.pillarInfraImageUrl = cleanUrl(b.pillarInfraImageUrl, db.settings.pillarInfraImageUrl || '/src/assets/images/hero_estande_tiro_1796825525225.jpg');
+  }
+  if (typeof b.pillarInfraEyebrow === 'string') db.settings.pillarInfraEyebrow = cleanStr(b.pillarInfraEyebrow, 100);
+  if (typeof b.pillarInfraTitle === 'string') db.settings.pillarInfraTitle = cleanStr(b.pillarInfraTitle, 160);
+  if (typeof b.pillarInfraDesc === 'string') db.settings.pillarInfraDesc = cleanStr(b.pillarInfraDesc, 450);
+
+  if (typeof b.pillarArmariaImageUrl === 'string') {
+    db.settings.pillarArmariaImageUrl = cleanUrl(b.pillarArmariaImageUrl, db.settings.pillarArmariaImageUrl || '/src/assets/images/armaria_bancada_servico_1796825526444.jpg');
+  }
+  if (typeof b.pillarArmariaEyebrow === 'string') db.settings.pillarArmariaEyebrow = cleanStr(b.pillarArmariaEyebrow, 100);
+  if (typeof b.pillarArmariaTitle === 'string') db.settings.pillarArmariaTitle = cleanStr(b.pillarArmariaTitle, 160);
+  if (typeof b.pillarArmariaDesc === 'string') db.settings.pillarArmariaDesc = cleanStr(b.pillarArmariaDesc, 450);
+
+  if (typeof b.pillarInstructorsTitle === 'string') db.settings.pillarInstructorsTitle = cleanStr(b.pillarInstructorsTitle, 160);
+  if (typeof b.pillarInstructorsDesc === 'string') db.settings.pillarInstructorsDesc = cleanStr(b.pillarInstructorsDesc, 450);
+
+  if (typeof b.instructorsEyebrow === 'string') db.settings.instructorsEyebrow = cleanStr(b.instructorsEyebrow, 120);
+  if (typeof b.instructorsTitle === 'string') db.settings.instructorsTitle = cleanStr(b.instructorsTitle, 140);
+  if (typeof b.instructorsSubtitle === 'string') db.settings.instructorsSubtitle = cleanStr(b.instructorsSubtitle, 400);
+
+  if (typeof b.infrastructureEyebrow === 'string') db.settings.infrastructureEyebrow = cleanStr(b.infrastructureEyebrow, 120);
+  if (typeof b.infrastructureTitle === 'string') db.settings.infrastructureTitle = cleanStr(b.infrastructureTitle, 140);
+  if (typeof b.infrastructureSubtitle === 'string') db.settings.infrastructureSubtitle = cleanStr(b.infrastructureSubtitle, 400);
+
+  if (Array.isArray(b.infrastructureSpaces)) {
+    db.settings.infrastructureSpaces = b.infrastructureSpaces
+      .slice(0, 20)
+      .map((sp: Record<string, unknown>, idx: number) => ({
+        id: cleanStr(sp?.id, 60) || `inf-${crypto.randomUUID().slice(0, 8)}`,
+        title: cleanStr(sp?.title, 160) || `Ambiente ${idx + 1}`,
+        subtitle: cleanStr(sp?.subtitle, 160),
+        description: cleanStr(sp?.description, 800),
+        imageUrl: cleanUrl(sp?.imageUrl, '/src/assets/images/infra_clube_lounges_1796825524459.jpg'),
+        archived: Boolean(sp?.archived),
+      }));
+  }
+
+  if (typeof b.contactEyebrow === 'string') db.settings.contactEyebrow = cleanStr(b.contactEyebrow, 120);
+  if (typeof b.contactTitle === 'string') db.settings.contactTitle = cleanStr(b.contactTitle, 140);
+  if (typeof b.contactSubtitle === 'string') db.settings.contactSubtitle = cleanStr(b.contactSubtitle, 400);
+  if (typeof b.mapAddressLabel === 'string') db.settings.mapAddressLabel = cleanStr(b.mapAddressLabel, 180);
+
+  db.settings.updatedAt = new Date().toISOString();
+  saveDb(db);
+  res.json({ settings: db.settings });
+});
+
+app.post('/api/instructors', requireAuth, requireRoles('administrador'), (req: AuthedRequest, res) => {
+  const db = loadDb();
+  const nome = cleanStr(req.body?.nome, 120);
+  if (!nome) {
+    res.status(400).json({ error: 'Informe o nome do instrutor.' });
+    return;
+  }
+  const curriculo = Array.isArray(req.body?.curriculo)
+    ? req.body.curriculo.map((item: unknown) => cleanStr(item, 220)).filter(Boolean)
+    : [];
+  const instructor = {
+    id: `inst-${crypto.randomUUID().slice(0, 8)}`,
+    nome,
+    especialidade: cleanStr(req.body?.especialidade, 160) || 'Instrutor de Tiro',
+    registro: cleanStr(req.body?.registro, 120) || 'IAT Credenciado',
+    descricao: cleanStr(req.body?.descricao, 800),
+    curriculo,
+    fotoUrl: cleanUrl(req.body?.fotoUrl, '/src/assets/images/curso_instrutor_tiro_1796825528326.jpg'),
+    archived: false,
+  };
+  db.instructors.push(instructor);
+  saveDb(db);
+  res.status(201).json({ instructor });
+});
+
+app.patch('/api/instructors/:id', requireAuth, requireRoles('administrador'), (req: AuthedRequest, res) => {
+  const db = loadDb();
+  const instructor = db.instructors.find((i) => i.id === req.params.id);
+  if (!instructor) {
+    res.status(404).json({ error: 'Instrutor não encontrado.' });
+    return;
+  }
+  if (typeof req.body?.nome === 'string' && req.body.nome.trim()) instructor.nome = cleanStr(req.body.nome, 120);
+  if (typeof req.body?.especialidade === 'string') instructor.especialidade = cleanStr(req.body.especialidade, 160);
+  if (typeof req.body?.registro === 'string') instructor.registro = cleanStr(req.body.registro, 120);
+  if (typeof req.body?.descricao === 'string') instructor.descricao = cleanStr(req.body.descricao, 800);
+  if (Array.isArray(req.body?.curriculo)) {
+    instructor.curriculo = req.body.curriculo.map((item: unknown) => cleanStr(item, 220)).filter(Boolean);
+  }
+  if (typeof req.body?.fotoUrl === 'string' && req.body.fotoUrl.trim()) {
+    instructor.fotoUrl = cleanUrl(req.body.fotoUrl, instructor.fotoUrl);
+  }
+  if (typeof req.body?.archived === 'boolean') {
+    instructor.archived = req.body.archived;
+  }
+  saveDb(db);
+  res.json({ instructor });
+});
+
 app.post('/api/courses', requireAuth, requireRoles('marketing'), (req: AuthedRequest, res) => {
   const db = loadDb();
   const titulo = cleanStr(req.body?.titulo, 140);
@@ -737,10 +871,41 @@ app.post('/api/courses', requireAuth, requireRoles('marketing'), (req: AuthedReq
       | 'aberto'
       | 'encerrado'
       | 'em-breve',
+    archived: false,
   };
   db.courses.unshift(course);
   saveDb(db);
   res.status(201).json({ course });
+});
+
+app.patch('/api/courses/:id', requireAuth, requireRoles('marketing'), (req: AuthedRequest, res) => {
+  const db = loadDb();
+  const course = db.courses.find((c) => c.id === req.params.id);
+  if (!course) {
+    res.status(404).json({ error: 'Curso não encontrado.' });
+    return;
+  }
+  if (typeof req.body?.titulo === 'string' && req.body.titulo.trim()) course.titulo = cleanStr(req.body.titulo, 140);
+  if (typeof req.body?.categoria === 'string') course.categoria = cleanStr(req.body.categoria, 60) || course.categoria;
+  if (typeof req.body?.data === 'string' && req.body.data.trim()) course.data = cleanStr(req.body.data, 20);
+  if (typeof req.body?.horario === 'string') course.horario = cleanStr(req.body.horario, 40);
+  if (typeof req.body?.cargaHoraria === 'string') course.cargaHoraria = cleanStr(req.body.cargaHoraria, 40);
+  if (typeof req.body?.instrutorNome === 'string') course.instrutorNome = cleanStr(req.body.instrutorNome, 100);
+  if (req.body?.valorSocio !== undefined) course.valorSocio = cleanNumber(req.body.valorSocio, 0);
+  if (req.body?.valorNaoSocio !== undefined) course.valorNaoSocio = cleanNumber(req.body.valorNaoSocio, 0);
+  if (req.body?.vagasTotais !== undefined) course.vagasTotais = cleanNumber(req.body.vagasTotais, 1, 200);
+  if (typeof req.body?.descricao === 'string') course.descricao = cleanStr(req.body.descricao, 600);
+  if (typeof req.body?.imagemUrl === 'string' && req.body.imagemUrl.trim()) {
+    course.imagemUrl = cleanUrl(req.body.imagemUrl, course.imagemUrl);
+  }
+  if (['aberto', 'encerrado', 'em-breve'].includes(req.body?.status)) {
+    course.status = req.body.status;
+  }
+  if (typeof req.body?.archived === 'boolean') {
+    course.archived = req.body.archived;
+  }
+  saveDb(db);
+  res.json({ course });
 });
 
 app.delete('/api/courses/:id', requireAuth, requireRoles('marketing'), (req, res) => {
@@ -757,6 +922,7 @@ app.post('/api/media', requireAuth, requireRoles('marketing', 'armeiro'), (req, 
     res.status(400).json({ error: 'Título da mídia é obrigatório.' });
     return;
   }
+  const url = cleanUrl(req.body?.url, '/src/assets/images/hero_estande_tiro_1796825525225.jpg');
   const item = {
     id: `med-${crypto.randomUUID().slice(0, 8)}`,
     titulo,
@@ -764,14 +930,42 @@ app.post('/api/media', requireAuth, requireRoles('marketing', 'armeiro'), (req, 
     categoria: (['evento', 'armaria', 'estande', 'competicao'].includes(req.body?.categoria)
       ? req.body.categoria
       : 'evento') as 'evento' | 'armaria' | 'estande' | 'competicao',
-    url: cleanUrl(req.body?.url, '/src/assets/images/hero_estande_tiro_1796825525225.jpg'),
-    thumbnailUrl: cleanUrl(req.body?.thumbnailUrl, '/src/assets/images/hero_estande_tiro_1796825525225.jpg'),
+    url,
+    thumbnailUrl: cleanUrl(req.body?.thumbnailUrl, url),
     data: cleanStr(req.body?.data, 20) || new Date().toISOString().slice(0, 10),
     descricao: cleanStr(req.body?.descricao, 400),
+    archived: false,
   };
   db.mediaItems.unshift(item);
   saveDb(db);
   res.status(201).json({ mediaItem: item });
+});
+
+app.patch('/api/media/:id', requireAuth, requireRoles('marketing', 'armeiro'), (req, res) => {
+  const db = loadDb();
+  const item = db.mediaItems.find((m) => m.id === req.params.id);
+  if (!item) {
+    res.status(404).json({ error: 'Mídia não encontrada.' });
+    return;
+  }
+  if (typeof req.body?.titulo === 'string' && req.body.titulo.trim()) item.titulo = cleanStr(req.body.titulo, 140);
+  if (req.body?.tipo === 'foto' || req.body?.tipo === 'video') item.tipo = req.body.tipo;
+  if (['evento', 'armaria', 'estande', 'competicao'].includes(req.body?.categoria)) {
+    item.categoria = req.body.categoria;
+  }
+  if (typeof req.body?.url === 'string' && req.body.url.trim()) {
+    const nextUrl = cleanUrl(req.body.url, item.url);
+    item.url = nextUrl;
+    if (!req.body?.thumbnailUrl) item.thumbnailUrl = nextUrl;
+  }
+  if (typeof req.body?.thumbnailUrl === 'string' && req.body.thumbnailUrl.trim()) {
+    item.thumbnailUrl = cleanUrl(req.body.thumbnailUrl, item.thumbnailUrl || item.url);
+  }
+  if (typeof req.body?.data === 'string' && req.body.data.trim()) item.data = cleanStr(req.body.data, 20);
+  if (typeof req.body?.descricao === 'string') item.descricao = cleanStr(req.body.descricao, 400);
+  if (typeof req.body?.archived === 'boolean') item.archived = req.body.archived;
+  saveDb(db);
+  res.json({ mediaItem: item });
 });
 
 app.delete('/api/media/:id', requireAuth, requireRoles('marketing', 'armeiro'), (req, res) => {
@@ -807,11 +1001,32 @@ app.post('/api/calendar', requireAuth, requireRoles('marketing', 'recepcao'), (r
     local: cleanStr(req.body?.local, 120) || 'Casamata Betim',
     descricao: cleanStr(req.body?.descricao, 500),
     createdBy: req.authUser!.nome,
+    archived: false,
   };
   db.calendarEvents.push(evt);
   db.calendarEvents.sort((a, b) => a.data.localeCompare(b.data));
   saveDb(db);
   res.status(201).json({ event: evt });
+});
+
+app.patch('/api/calendar/:id', requireAuth, requireRoles('marketing', 'recepcao'), (req, res) => {
+  const db = loadDb();
+  const evt = db.calendarEvents.find((e) => e.id === req.params.id);
+  if (!evt) {
+    res.status(404).json({ error: 'Evento não encontrado no calendário.' });
+    return;
+  }
+  if (typeof req.body?.titulo === 'string' && req.body.titulo.trim()) evt.titulo = cleanStr(req.body.titulo, 140);
+  if (VALID_CAL_CATS.includes(req.body?.categoria)) evt.categoria = req.body.categoria as CalendarCategory;
+  if (typeof req.body?.data === 'string' && req.body.data.trim()) evt.data = cleanStr(req.body.data, 20);
+  if (typeof req.body?.horarioInicio === 'string') evt.horarioInicio = cleanStr(req.body.horarioInicio, 10);
+  if (typeof req.body?.horarioFim === 'string') evt.horarioFim = cleanStr(req.body.horarioFim, 10);
+  if (typeof req.body?.local === 'string') evt.local = cleanStr(req.body.local, 120);
+  if (typeof req.body?.descricao === 'string') evt.descricao = cleanStr(req.body.descricao, 500);
+  if (typeof req.body?.archived === 'boolean') evt.archived = req.body.archived;
+  db.calendarEvents.sort((a, b) => a.data.localeCompare(b.data));
+  saveDb(db);
+  res.json({ event: evt });
 });
 
 app.delete('/api/calendar/:id', requireAuth, requireRoles('marketing', 'recepcao'), (req, res) => {

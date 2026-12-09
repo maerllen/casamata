@@ -6,6 +6,7 @@ import {
   Database,
   ExternalLink,
   FileCode,
+  Globe,
   LayoutDashboard,
   LogOut,
   Palette,
@@ -47,6 +48,7 @@ import {
   UsersAccessPanel,
 } from './MarketingStoreUsersModules';
 import { FiliadoSupportModule } from './FiliadoSupportModule';
+import { SiteContentAdminModule } from './SiteContentAdminModule';
 
 export interface PortalData {
   user: UserPublic;
@@ -71,6 +73,7 @@ export interface PortalData {
 
 type PortalSectionId =
   | 'resumo'
+  | 'conteudo'
   | 'comandas'
   | 'filiado'
   | 'armaria'
@@ -119,6 +122,9 @@ export function AdminPortal({
     }[] = [
       { id: 'resumo', label: 'Visão Geral', icon: LayoutDashboard },
     ];
+    if (hasRole('administrador')) {
+      list.push({ id: 'conteudo', label: 'Site, Infra & Instrutores', icon: Globe });
+    }
     if (hasRole('recepcao', 'instrutor', 'armeiro', 'filiado')) {
       list.push({ id: 'comandas', label: 'Comandas & Consumo', icon: ClipboardList });
     }
@@ -444,6 +450,15 @@ export function AdminPortal({
                 </div>
               )}
             </div>
+          )}
+
+          {safeSection === 'conteudo' && hasRole('administrador') && (
+            <SiteContentAdminModule
+              theme={theme}
+              settings={data.settings}
+              instructors={data.instructors}
+              onRefresh={onRefresh}
+            />
           )}
 
           {safeSection === 'comandas' && (

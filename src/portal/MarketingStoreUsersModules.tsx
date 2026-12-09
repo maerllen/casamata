@@ -1,5 +1,16 @@
 import React, { useState } from 'react';
-import { Calendar, Check, Palette, Plus, ShoppingBag, Trash2, Users } from 'lucide-react';
+import {
+  Archive,
+  ArchiveRestore,
+  Calendar,
+  Check,
+  Palette,
+  Pencil,
+  Plus,
+  ShoppingBag,
+  Trash2,
+  Users,
+} from 'lucide-react';
 import { apiRequest, formatCpf, formatCurrency, formatDateBR, formatPhone } from '../api';
 import { SITE_THEMES, THEME_LIST, type ThemeConfig } from '../themes';
 import {
@@ -19,6 +30,7 @@ import {
   type UserRole,
 } from '../types';
 import { WolfMascotShowcase } from '../components/WolfMascotShowcase';
+import { ImageField } from './ImageField';
 
 // =========================================================================
 // 1. MARKETING — TEMAS COMEMORATIVOS & INTERAÇÃO COM O LOBO
@@ -190,11 +202,16 @@ export function CalendarCoursesPanel({
   mediaItems: MediaItem[];
   onRefresh: () => Promise<void>;
 }) {
-  const [sub, setSub] = useState<'calendario' | 'cursos' | 'midias' | 'instrutores'>('calendario');
+  const [sub, setSub] = useState<'calendario' | 'cursos' | 'midias'>('calendario');
+  const [statusFilter, setStatusFilter] = useState<'ativos' | 'arquivados' | 'todos'>('ativos');
   const [msg, setMsg] = useState<string | null>(null);
   const [confirmKey, setConfirmKey] = useState<string | null>(null);
 
-  const [evForm, setEvForm] = useState({
+  const [editingEventId, setEditingEventId] = useState<string | null>(null);
+  const [editingCourseId, setEditingCourseId] = useState<string | null>(null);
+  const [editingMediaId, setEditingMediaId] = useState<string | null>(null);
+
+  const defaultEvForm = () => ({
     titulo: '',
     categoria: 'prova' as CalendarCategory,
     data: new Date().toISOString().slice(0, 10),
@@ -203,53 +220,127 @@ export function CalendarCoursesPanel({
     local: 'Estande Principal Casamata',
     descricao: '',
   });
+  const [evForm, setEvForm] = useState(defaultEvForm);
 
-  const [courseForm, setCourseForm] = useState({
+  const defaultCourseForm = () => ({
     titulo: '',
     categoria: 'Formação',
     data: new Date().toISOString().slice(0, 10),
     horario: '08:30 às 13:00',
     cargaHoraria: '5 horas',
-    instrutorNome: 'Marcos Vinícius Rocha',
+    instrutorNome: instructors.find((i) => !i.archived)?.nome || 'Marcos Vinícius Rocha',
     valorSocio: '350',
     valorNaoSocio: '480',
     vagasTotais: '12',
     descricao: '',
+    imagemUrl: '/src/assets/images/curso_instrutor_tiro_1796825528326.jpg',
+    status: 'aberto' as Course['status'],
   });
+  const [courseForm, setCourseForm] = useState(defaultCourseForm);
 
-  const [mediaForm, setMediaForm] = useState({
+  const defaultMediaForm = () => ({
     titulo: '',
     tipo: 'foto' as 'foto' | 'video',
     categoria: 'evento' as MediaItem['categoria'],
     url: '/src/assets/images/hero_estande_tiro_1796825525225.jpg',
+    data: new Date().toISOString().slice(0, 10),
     descricao: '',
   });
+  const [mediaForm, setMediaForm] = useState(defaultMediaForm);
 
-  const handleAddEvent = async (e: React.FormEvent) => {
+  const filterByArchive = <T extends { archived?: boolean }>(items: T[]) =>
+    items.filter((it) => {
+      if (statusFilter === 'ativos') return !it.archived;
+      if (statusFilter === 'arquivados') return Boolean(it.archived);
+      return true;
+    });
+
+  const handleSaveEvent = async (e: React.FormEvent) => {
     e.preventDefault();
     setMsg(null);
     try {
-      await apiRequest('/api/calendar', { method: 'POST', body: evForm });
+      if (editingEventId) {
+        await apiRequest(`/api/calendar/${editingEventId}`, { method: 'PATCH', body: evForm });
+        setEditingEventId(null);
+        setMsg('Evento atualizado no Calendário Oficial.');
+      } else {
+        await apiRequest('/api/calendar', { method: 'POST', body: evForm });
+        setMsg('Evento adicionado ao Calendário Oficial.');
+      }
+      setEvForm(defaultEvForm());
       await onRefresh();
-      setEvForm({ ...evForm, titulo: '', descricao: '' });
-      setMsg('Evento adicionado ao Calendário Oficial.');
     } catch (err) {
       setMsg(err instanceof Error ? err.message : 'Erro ao salvar evento.');
     }
   };
 
+  const handleToggleArchiveEvent = async (ev: CalendarEvent) => {
+    setMsg(null);
+    const nextArchived = !ev.archived;
+    await apiRequest(`/api/calendar/${ev.id}`, {
+      method: 'PATCH',
+      body: { archived: nextArchived },
+    });
+    await onRefresh();
+    setMsg(nextArchived ? `Evento "${ev.titulo}" arquivado do calendário público.` : `Evento "${ev.titulo}" restaurado no calendário público.`);
+  };
+
   const handleDeleteEvent = async (id: string) => {
     await apiRequest(`/api/calendar/${id}`, { method: 'DELETE' });
     setConfirmKey(null);
+    if (editingEventId === id) {
+      setEditingEventId(null);
+      setEvForm(defaultEvForm());
+    }
     await onRefresh();
-    setMsg('Evento removido do calendário.');
+    setMsg('Evento removido permanentemente do calendário.');
+  };
+
+  const handleSaveCourse = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMsg(null);
+    const payload = {
+      ...courseForm,
+      valorSocio: Number(courseForm.valorSocio),
+      valorNaoSocio: Number(courseForm.valorNaoSocio),
+      vagasTotais: Number(courseForm.vagasTotais),
+    };
+    try {
+      if (editingCourseId) {
+        await apiRequest(`/api/courses/${editingCourseId}`, { method: 'PATCH', body: payload });
+        setEditingCourseId(null);
+        setMsg('Informações e foto do curso atualizadas com sucesso.');
+      } else {
+        await apiRequest('/api/courses', { method: 'POST', body: payload });
+        setMsg('Curso publicado na página de Cursos.');
+      }
+      setCourseForm(defaultCourseForm());
+      await onRefresh();
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : 'Erro ao salvar curso.');
+    }
+  };
+
+  const handleToggleArchiveCourse = async (c: Course) => {
+    setMsg(null);
+    const nextArchived = !c.archived;
+    await apiRequest(`/api/courses/${c.id}`, {
+      method: 'PATCH',
+      body: { archived: nextArchived },
+    });
+    await onRefresh();
+    setMsg(nextArchived ? `Curso "${c.titulo}" arquivado do site público.` : `Curso "${c.titulo}" restaurado no site público.`);
   };
 
   const handleDeleteCourse = async (id: string) => {
     await apiRequest(`/api/courses/${id}`, { method: 'DELETE' });
     setConfirmKey(null);
+    if (editingCourseId === id) {
+      setEditingCourseId(null);
+      setCourseForm(defaultCourseForm());
+    }
     await onRefresh();
-    setMsg('Curso excluído com sucesso.');
+    setMsg('Curso excluído permanentemente.');
   };
 
   const handleDeleteEnrollment = async (id: string) => {
@@ -259,46 +350,70 @@ export function CalendarCoursesPanel({
     setMsg('Inscrição de curso excluída.');
   };
 
-  const handleDeleteInstructor = async (id: string) => {
-    await apiRequest(`/api/instructors/${id}`, { method: 'DELETE' });
-    setConfirmKey(null);
+  const handleSaveMedia = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMsg(null);
+    try {
+      if (editingMediaId) {
+        await apiRequest(`/api/media/${editingMediaId}`, { method: 'PATCH', body: mediaForm });
+        setEditingMediaId(null);
+        setMsg('Mídia & Evento atualizada com sucesso.');
+      } else {
+        await apiRequest('/api/media', { method: 'POST', body: mediaForm });
+        setMsg('Mídia publicada na galeria.');
+      }
+      setMediaForm(defaultMediaForm());
+      await onRefresh();
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : 'Erro ao salvar mídia.');
+    }
+  };
+
+  const handleToggleArchiveMedia = async (m: MediaItem) => {
+    setMsg(null);
+    const nextArchived = !m.archived;
+    await apiRequest(`/api/media/${m.id}`, {
+      method: 'PATCH',
+      body: { archived: nextArchived },
+    });
     await onRefresh();
-    setMsg('Instrutor excluído do sistema.');
+    setMsg(nextArchived ? `Mídia "${m.titulo}" arquivada do site público.` : `Mídia "${m.titulo}" restaurada no site público.`);
   };
 
-  const handleAddCourse = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setMsg(null);
-    try {
-      await apiRequest('/api/courses', {
-        method: 'POST',
-        body: {
-          ...courseForm,
-          valorSocio: Number(courseForm.valorSocio),
-          valorNaoSocio: Number(courseForm.valorNaoSocio),
-          vagasTotais: Number(courseForm.vagasTotais),
-        },
-      });
-      await onRefresh();
-      setCourseForm({ ...courseForm, titulo: '', descricao: '' });
-      setMsg('Curso publicado na página de Cursos.');
-    } catch (err) {
-      setMsg(err instanceof Error ? err.message : 'Erro ao cadastrar curso.');
+  const handleDeleteMedia = async (id: string) => {
+    await apiRequest(`/api/media/${id}`, { method: 'DELETE' });
+    setConfirmKey(null);
+    if (editingMediaId === id) {
+      setEditingMediaId(null);
+      setMediaForm(defaultMediaForm());
     }
+    await onRefresh();
+    setMsg('Mídia excluída permanentemente.');
   };
 
-  const handleAddMedia = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setMsg(null);
-    try {
-      await apiRequest('/api/media', { method: 'POST', body: mediaForm });
-      await onRefresh();
-      setMediaForm({ ...mediaForm, titulo: '', descricao: '' });
-      setMsg('Mídia publicada na galeria.');
-    } catch (err) {
-      setMsg(err instanceof Error ? err.message : 'Erro ao publicar mídia.');
-    }
-  };
+  const visibleEvents = filterByArchive(calendarEvents);
+  const visibleCourses = filterByArchive(courses);
+  const visibleMedia = filterByArchive(mediaItems);
+
+  const renderFilterPills = () => (
+    <div className="flex items-center gap-1.5">
+      {(['ativos', 'arquivados', 'todos'] as const).map((f) => (
+        <button
+          key={f}
+          type="button"
+          onClick={() => setStatusFilter(f)}
+          className="px-2.5 py-1 rounded text-[11px] font-semibold border cursor-pointer capitalize"
+          style={{
+            backgroundColor: statusFilter === f ? theme.accent : 'transparent',
+            color: statusFilter === f ? '#FFFFFF' : theme.textMuted,
+            borderColor: statusFilter === f ? theme.accent : theme.surfaceBorder,
+          }}
+        >
+          {f}
+        </button>
+      ))}
+    </div>
+  );
 
   return (
     <div className="space-y-6">
@@ -307,66 +422,55 @@ export function CalendarCoursesPanel({
           Calendário, Cursos & Mídias
         </h2>
         <p className="text-xs mt-1" style={{ color: theme.textMuted }}>
-          Gerencie dias de funcionamento, provas, etapas, feriados, novas turmas de cursos e galeria de eventos.
+          Crie, edite, arquive, restaure ou exclua eventos do calendário, turmas de cursos e fotos/vídeos de Mídias & Eventos. Itens arquivados ficam ocultos no site público e podem ser restaurados a qualquer momento.
         </p>
       </div>
 
-      <div className="flex flex-wrap gap-2 border-b pb-3" style={{ borderColor: theme.surfaceBorder }}>
-        <button
-          type="button"
-          onClick={() => setSub('calendario')}
-          className="px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer inline-flex items-center gap-1.5"
-          style={{
-            backgroundColor: sub === 'calendario' ? theme.accent : theme.surfaceBg,
-            color: sub === 'calendario' ? '#FFFFFF' : theme.textPrimary,
-            border: `1px solid ${sub === 'calendario' ? theme.accent : theme.surfaceBorder}`,
-          }}
-        >
-          <Calendar className="w-3.5 h-3.5" />
-          Calendário ({calendarEvents.length})
-        </button>
-        {canManageCoursesAndMedia && (
-          <>
-            <button
-              type="button"
-              onClick={() => setSub('cursos')}
-              className="px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer"
-              style={{
-                backgroundColor: sub === 'cursos' ? theme.accent : theme.surfaceBg,
-                color: sub === 'cursos' ? '#FFFFFF' : theme.textPrimary,
-                border: `1px solid ${sub === 'cursos' ? theme.accent : theme.surfaceBorder}`,
-              }}
-            >
-              Cursos & Inscritos ({courses.length} / {courseEnrollments.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setSub('midias')}
-              className="px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer"
-              style={{
-                backgroundColor: sub === 'midias' ? theme.accent : theme.surfaceBg,
-                color: sub === 'midias' ? '#FFFFFF' : theme.textPrimary,
-                border: `1px solid ${sub === 'midias' ? theme.accent : theme.surfaceBorder}`,
-              }}
-            >
-              Mídias ({mediaItems.length})
-            </button>
-          </>
-        )}
-        {isAdmin && (
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3" style={{ borderColor: theme.surfaceBorder }}>
+        <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={() => setSub('instrutores')}
-            className="px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer"
+            onClick={() => { setSub('calendario'); setMsg(null); }}
+            className="px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer inline-flex items-center gap-1.5"
             style={{
-              backgroundColor: sub === 'instrutores' ? theme.accent : theme.surfaceBg,
-              color: sub === 'instrutores' ? '#FFFFFF' : theme.textPrimary,
-              border: `1px solid ${sub === 'instrutores' ? theme.accent : theme.surfaceBorder}`,
+              backgroundColor: sub === 'calendario' ? theme.accent : theme.surfaceBg,
+              color: sub === 'calendario' ? '#FFFFFF' : theme.textPrimary,
+              border: `1px solid ${sub === 'calendario' ? theme.accent : theme.surfaceBorder}`,
             }}
           >
-            Instrutores ({instructors.length})
+            <Calendar className="w-3.5 h-3.5" />
+            Calendário ({calendarEvents.filter((e) => !e.archived).length} ativos / {calendarEvents.length})
           </button>
-        )}
+          {canManageCoursesAndMedia && (
+            <>
+              <button
+                type="button"
+                onClick={() => { setSub('cursos'); setMsg(null); }}
+                className="px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer"
+                style={{
+                  backgroundColor: sub === 'cursos' ? theme.accent : theme.surfaceBg,
+                  color: sub === 'cursos' ? '#FFFFFF' : theme.textPrimary,
+                  border: `1px solid ${sub === 'cursos' ? theme.accent : theme.surfaceBorder}`,
+                }}
+              >
+                Cursos & Inscritos ({courses.filter((c) => !c.archived).length} ativos / {courseEnrollments.length} inscritos)
+              </button>
+              <button
+                type="button"
+                onClick={() => { setSub('midias'); setMsg(null); }}
+                className="px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer"
+                style={{
+                  backgroundColor: sub === 'midias' ? theme.accent : theme.surfaceBg,
+                  color: sub === 'midias' ? '#FFFFFF' : theme.textPrimary,
+                  border: `1px solid ${sub === 'midias' ? theme.accent : theme.surfaceBorder}`,
+                }}
+              >
+                Mídias & Eventos ({mediaItems.filter((m) => !m.archived).length} ativos / {mediaItems.length})
+              </button>
+            </>
+          )}
+        </div>
+        {renderFilterPills()}
       </div>
 
       {msg && (
@@ -375,14 +479,32 @@ export function CalendarCoursesPanel({
         </div>
       )}
 
+      {/* ---------------- CALENDÁRIO ---------------- */}
       {sub === 'calendario' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <form
-            onSubmit={handleAddEvent}
+            onSubmit={handleSaveEvent}
             className="lg:col-span-5 rounded-xl border p-5 space-y-3 h-fit"
             style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder }}
           >
-            <h3 className="font-display text-xl font-bold">Lançar Data no Calendário</h3>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-display text-xl font-bold">
+                {editingEventId ? 'Editar Data do Calendário' : 'Lançar Data no Calendário'}
+              </h3>
+              {editingEventId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingEventId(null);
+                    setEvForm(defaultEvForm());
+                  }}
+                  className="text-xs font-semibold hover:underline cursor-pointer"
+                  style={{ color: theme.textMuted }}
+                >
+                  Cancelar edição
+                </button>
+              )}
+            </div>
             <div>
               <label className="block text-xs font-semibold mb-1">Título *</label>
               <input
@@ -469,46 +591,129 @@ export function CalendarCoursesPanel({
               className="w-full py-2.5 rounded-lg text-xs font-semibold text-white cursor-pointer"
               style={{ backgroundColor: theme.accent }}
             >
-              Publicar no Calendário
+              {editingEventId ? 'Salvar Alterações do Evento' : 'Publicar no Calendário'}
             </button>
           </form>
 
           <div className="lg:col-span-7 space-y-2.5">
-            {calendarEvents.map((ev) => (
-              <div
-                key={ev.id}
-                className="rounded-xl border p-4 flex items-center justify-between gap-4"
-                style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder }}
-              >
-                <div>
-                  <div className="text-xs font-mono-num" style={{ color: theme.accent }}>
-                    {formatDateBR(ev.data)} · {ev.horarioInicio}–{ev.horarioFim} · {ev.categoria.toUpperCase()}
-                  </div>
-                  <div className="font-semibold text-sm mt-0.5" style={{ color: theme.textPrimary }}>{ev.titulo}</div>
-                  <div className="text-xs" style={{ color: theme.textMuted }}>{ev.descricao}</div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handleDeleteEvent(ev.id)}
-                  aria-label="Excluir evento"
-                  className="p-2 text-red-500 hover:bg-red-500/10 rounded cursor-pointer shrink-0"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
+            {visibleEvents.length === 0 ? (
+              <div className="rounded-xl border p-6 text-center text-xs" style={{ borderColor: theme.surfaceBorder, color: theme.textMuted }}>
+                Nenhum evento encontrado neste filtro.
               </div>
-            ))}
+            ) : (
+              visibleEvents.map((ev) => (
+                <div
+                  key={ev.id}
+                  className={`rounded-xl border p-4 flex items-start justify-between gap-4 ${ev.archived ? 'opacity-70' : ''}`}
+                  style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder }}
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2 text-xs font-mono-num" style={{ color: theme.accent }}>
+                      <span>
+                        {formatDateBR(ev.data)} · {ev.horarioInicio}–{ev.horarioFim} · {ev.categoria.toUpperCase()}
+                      </span>
+                      {ev.archived && (
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase bg-amber-500/20 text-amber-600 dark:text-amber-300">
+                          Arquivado
+                        </span>
+                      )}
+                    </div>
+                    <div className="font-semibold text-sm mt-0.5" style={{ color: theme.textPrimary }}>{ev.titulo}</div>
+                    <div className="text-xs" style={{ color: theme.textMuted }}>
+                      {ev.local ? `${ev.local} — ` : ''}{ev.descricao}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingEventId(ev.id);
+                        setEvForm({
+                          titulo: ev.titulo,
+                          categoria: ev.categoria,
+                          data: ev.data,
+                          horarioInicio: ev.horarioInicio,
+                          horarioFim: ev.horarioFim,
+                          local: ev.local,
+                          descricao: ev.descricao,
+                        });
+                      }}
+                      title="Editar evento"
+                      className="p-1.5 rounded hover:bg-white/10 cursor-pointer"
+                      style={{ color: theme.textPrimary }}
+                    >
+                      <Pencil className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleArchiveEvent(ev)}
+                      title={ev.archived ? 'Restaurar evento no calendário' : 'Arquivar evento do calendário'}
+                      className="p-1.5 rounded hover:bg-amber-500/10 text-amber-600 dark:text-amber-400 cursor-pointer"
+                    >
+                      {ev.archived ? <ArchiveRestore className="w-4 h-4" /> : <Archive className="w-4 h-4" />}
+                    </button>
+                    {confirmKey === `ev-${ev.id}` ? (
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteEvent(ev.id)}
+                          className="px-2 py-1 rounded text-[11px] font-semibold bg-red-600 text-white cursor-pointer"
+                        >
+                          Confirmar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmKey(null)}
+                          className="px-2 py-1 rounded text-[11px] border cursor-pointer"
+                          style={{ borderColor: theme.surfaceBorder }}
+                        >
+                          Cancelar
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmKey(`ev-${ev.id}`)}
+                        title="Excluir evento"
+                        className="p-1.5 text-red-500 hover:bg-red-500/10 rounded cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))
+            )}
           </div>
         </div>
       )}
 
+      {/* ---------------- CURSOS ---------------- */}
       {sub === 'cursos' && canManageCoursesAndMedia && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <form
-            onSubmit={handleAddCourse}
+            onSubmit={handleSaveCourse}
             className="lg:col-span-5 rounded-xl border p-5 space-y-3 h-fit"
             style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder }}
           >
-            <h3 className="font-display text-xl font-bold">Novo Curso Previsto</h3>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-display text-xl font-bold">
+                {editingCourseId ? 'Editar Curso' : 'Novo Curso Previsto'}
+              </h3>
+              {editingCourseId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingCourseId(null);
+                    setCourseForm(defaultCourseForm());
+                  }}
+                  className="text-xs font-semibold hover:underline cursor-pointer"
+                  style={{ color: theme.textMuted }}
+                >
+                  Cancelar edição
+                </button>
+              )}
+            </div>
             <input
               required
               placeholder="Título do curso *"
@@ -517,6 +722,25 @@ export function CalendarCoursesPanel({
               className="w-full px-3 py-2 text-sm rounded-lg border bg-transparent"
               style={{ borderColor: theme.surfaceBorder }}
             />
+            <div className="grid grid-cols-2 gap-3">
+              <input
+                placeholder="Categoria (Ex: Formação)"
+                value={courseForm.categoria}
+                onChange={(e) => setCourseForm({ ...courseForm, categoria: e.target.value })}
+                className="w-full px-3 py-2 text-sm rounded-lg border bg-transparent"
+                style={{ borderColor: theme.surfaceBorder }}
+              />
+              <select
+                value={courseForm.status}
+                onChange={(e) => setCourseForm({ ...courseForm, status: e.target.value as Course['status'] })}
+                className="w-full px-3 py-2 text-sm rounded-lg border"
+                style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder, color: theme.textPrimary }}
+              >
+                <option value="aberto">Status: Inscrições Abertas</option>
+                <option value="em-breve">Status: Em Breve</option>
+                <option value="encerrado">Status: Encerrado</option>
+              </select>
+            </div>
             <div className="grid grid-cols-2 gap-3">
               <input
                 type="date"
@@ -530,6 +754,22 @@ export function CalendarCoursesPanel({
                 placeholder="Instrutor"
                 value={courseForm.instrutorNome}
                 onChange={(e) => setCourseForm({ ...courseForm, instrutorNome: e.target.value })}
+                className="w-full px-3 py-2 text-sm rounded-lg border bg-transparent"
+                style={{ borderColor: theme.surfaceBorder }}
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <input
+                placeholder="Horário (Ex: 08:30 às 13:00)"
+                value={courseForm.horario}
+                onChange={(e) => setCourseForm({ ...courseForm, horario: e.target.value })}
+                className="w-full px-3 py-2 text-sm rounded-lg border bg-transparent"
+                style={{ borderColor: theme.surfaceBorder }}
+              />
+              <input
+                placeholder="Carga horária (Ex: 5 horas)"
+                value={courseForm.cargaHoraria}
+                onChange={(e) => setCourseForm({ ...courseForm, cargaHoraria: e.target.value })}
                 className="w-full px-3 py-2 text-sm rounded-lg border bg-transparent"
                 style={{ borderColor: theme.surfaceBorder }}
               />
@@ -560,8 +800,14 @@ export function CalendarCoursesPanel({
                 style={{ borderColor: theme.surfaceBorder }}
               />
             </div>
+            <ImageField
+              label="Foto do Curso"
+              value={courseForm.imagemUrl}
+              onChange={(url) => setCourseForm({ ...courseForm, imagemUrl: url })}
+              theme={theme}
+            />
             <textarea
-              rows={2}
+              rows={3}
               placeholder="Descrição do curso..."
               value={courseForm.descricao}
               onChange={(e) => setCourseForm({ ...courseForm, descricao: e.target.value })}
@@ -573,58 +819,112 @@ export function CalendarCoursesPanel({
               className="w-full py-2.5 rounded-lg text-xs font-semibold text-white cursor-pointer"
               style={{ backgroundColor: theme.accent }}
             >
-              Cadastrar Curso
+              {editingCourseId ? 'Salvar Alterações do Curso' : 'Cadastrar Curso'}
             </button>
           </form>
 
           <div className="lg:col-span-7 space-y-6">
             <div className="space-y-2.5">
-              <h4 className="font-semibold text-sm">Cursos Cadastrados ({courses.length})</h4>
-              {courses.length === 0 ? (
-                <div className="text-xs" style={{ color: theme.textMuted }}>Nenhum curso cadastrado.</div>
+              <h4 className="font-semibold text-sm">Cursos ({visibleCourses.length})</h4>
+              {visibleCourses.length === 0 ? (
+                <div className="text-xs" style={{ color: theme.textMuted }}>Nenhum curso encontrado neste filtro.</div>
               ) : (
-                courses.map((c) => (
+                visibleCourses.map((c) => (
                   <div
                     key={c.id}
-                    className="rounded-lg border p-3.5 text-xs flex items-center justify-between gap-3"
+                    className={`rounded-lg border p-3.5 text-xs flex items-start justify-between gap-3 ${c.archived ? 'opacity-70' : ''}`}
                     style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder }}
                   >
-                    <div className="min-w-0">
-                      <div className="font-semibold text-sm truncate" style={{ color: theme.textPrimary }}>
-                        {c.titulo}
-                      </div>
-                      <div style={{ color: theme.textMuted }}>
-                        {formatDateBR(c.data)} · {c.instrutorNome} · Vagas: {c.vagasOcupadas}/{c.vagasTotais}
+                    <div className="flex items-start gap-3 min-w-0 flex-1">
+                      <img
+                        src={c.imagemUrl}
+                        alt={c.titulo}
+                        referrerPolicy="no-referrer"
+                        className="w-16 h-12 rounded object-cover shrink-0 border"
+                        style={{ borderColor: theme.surfaceBorder }}
+                      />
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold text-sm truncate" style={{ color: theme.textPrimary }}>
+                            {c.titulo}
+                          </span>
+                          {c.archived && (
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase bg-amber-500/20 text-amber-600 dark:text-amber-300">
+                              Arquivado
+                            </span>
+                          )}
+                        </div>
+                        <div style={{ color: theme.textMuted }}>
+                          {formatDateBR(c.data)} · {c.horario} · {c.instrutorNome} · Vagas: {c.vagasOcupadas}/{c.vagasTotais}
+                        </div>
+                        <div className="font-mono-num" style={{ color: theme.accent }}>
+                          Sócio: {formatCurrency(c.valorSocio)} · Visitante: {formatCurrency(c.valorNaoSocio)}
+                        </div>
                       </div>
                     </div>
-                    {confirmKey === `course-${c.id}` ? (
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteCourse(c.id)}
-                          className="px-2 py-1 rounded text-[11px] font-semibold bg-red-600 text-white cursor-pointer"
-                        >
-                          Confirmar
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmKey(null)}
-                          className="px-2 py-1 rounded text-[11px] border cursor-pointer"
-                          style={{ borderColor: theme.surfaceBorder }}
-                        >
-                          Cancelar
-                        </button>
-                      </div>
-                    ) : (
+                    <div className="flex items-center gap-1 shrink-0">
                       <button
                         type="button"
-                        onClick={() => setConfirmKey(`course-${c.id}`)}
-                        aria-label="Excluir curso"
-                        className="p-1.5 text-red-500 hover:bg-red-500/10 rounded cursor-pointer shrink-0"
+                        onClick={() => {
+                          setEditingCourseId(c.id);
+                          setCourseForm({
+                            titulo: c.titulo,
+                            categoria: c.categoria,
+                            data: c.data,
+                            horario: c.horario,
+                            cargaHoraria: c.cargaHoraria,
+                            instrutorNome: c.instrutorNome,
+                            valorSocio: String(c.valorSocio),
+                            valorNaoSocio: String(c.valorNaoSocio),
+                            vagasTotais: String(c.vagasTotais),
+                            descricao: c.descricao,
+                            imagemUrl: c.imagemUrl,
+                            status: c.status,
+                          });
+                        }}
+                        title="Editar curso"
+                        className="p-1.5 rounded hover:bg-white/10 cursor-pointer"
+                        style={{ color: theme.textPrimary }}
                       >
-                        <Trash2 className="w-4 h-4" />
+                        <Pencil className="w-4 h-4" />
                       </button>
-                    )}
+                      <button
+                        type="button"
+                        onClick={() => handleToggleArchiveCourse(c)}
+                        title={c.archived ? 'Restaurar curso no site' : 'Arquivar curso do site'}
+                        className="p-1.5 rounded hover:bg-amber-500/10 text-amber-600 dark:text-amber-400 cursor-pointer"
+                      >
+                        {c.archived ? <ArchiveRestore className="w-4 h-4" /> : <Archive className="w-4 h-4" />}
+                      </button>
+                      {confirmKey === `course-${c.id}` ? (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteCourse(c.id)}
+                            className="px-2 py-1 rounded text-[11px] font-semibold bg-red-600 text-white cursor-pointer"
+                          >
+                            Confirmar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmKey(null)}
+                            className="px-2 py-1 rounded text-[11px] border cursor-pointer"
+                            style={{ borderColor: theme.surfaceBorder }}
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmKey(`course-${c.id}`)}
+                          title="Excluir curso"
+                          className="p-1.5 text-red-500 hover:bg-red-500/10 rounded cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ))
               )}
@@ -688,14 +988,32 @@ export function CalendarCoursesPanel({
         </div>
       )}
 
+      {/* ---------------- MÍDIAS & EVENTOS ---------------- */}
       {sub === 'midias' && canManageCoursesAndMedia && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <form
-            onSubmit={handleAddMedia}
+            onSubmit={handleSaveMedia}
             className="lg:col-span-5 rounded-xl border p-5 space-y-3 h-fit"
             style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder }}
           >
-            <h3 className="font-display text-xl font-bold">Adicionar Foto ou Vídeo Curto</h3>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-display text-xl font-bold">
+                {editingMediaId ? 'Editar Mídia & Evento' : 'Adicionar Foto ou Vídeo Curto'}
+              </h3>
+              {editingMediaId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingMediaId(null);
+                    setMediaForm(defaultMediaForm());
+                  }}
+                  className="text-xs font-semibold hover:underline cursor-pointer"
+                  style={{ color: theme.textMuted }}
+                >
+                  Cancelar edição
+                </button>
+              )}
+            </div>
             <input
               required
               placeholder="Título *"
@@ -704,11 +1022,11 @@ export function CalendarCoursesPanel({
               className="w-full px-3 py-2 text-sm rounded-lg border bg-transparent"
               style={{ borderColor: theme.surfaceBorder }}
             />
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-3 gap-2">
               <select
                 value={mediaForm.tipo}
                 onChange={(e) => setMediaForm({ ...mediaForm, tipo: e.target.value as 'foto' | 'video' })}
-                className="px-3 py-2 text-sm rounded-lg border"
+                className="px-2.5 py-2 text-sm rounded-lg border"
                 style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder, color: theme.textPrimary }}
               >
                 <option value="foto">Foto</option>
@@ -717,7 +1035,7 @@ export function CalendarCoursesPanel({
               <select
                 value={mediaForm.categoria}
                 onChange={(e) => setMediaForm({ ...mediaForm, categoria: e.target.value as MediaItem['categoria'] })}
-                className="px-3 py-2 text-sm rounded-lg border"
+                className="px-2.5 py-2 text-sm rounded-lg border"
                 style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder, color: theme.textPrimary }}
               >
                 <option value="evento">Evento</option>
@@ -725,22 +1043,23 @@ export function CalendarCoursesPanel({
                 <option value="armaria">Armaria</option>
                 <option value="estande">Estande</option>
               </select>
+              <input
+                type="date"
+                value={mediaForm.data}
+                onChange={(e) => setMediaForm({ ...mediaForm, data: e.target.value })}
+                className="px-2 py-2 text-xs rounded-lg border bg-transparent font-mono-num"
+                style={{ borderColor: theme.surfaceBorder }}
+              />
             </div>
-            <select
+            <ImageField
+              label="Foto / Capa da Mídia"
               value={mediaForm.url}
-              onChange={(e) => setMediaForm({ ...mediaForm, url: e.target.value })}
-              className="w-full px-3 py-2 text-sm rounded-lg border"
-              style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder, color: theme.textPrimary }}
-            >
-              <option value="/src/assets/images/hero_estande_tiro_1796825525225.jpg">Foto Estande Indoor</option>
-              <option value="/src/assets/images/curso_instrutor_tiro_1796825528326.jpg">Foto Instrução / Curso</option>
-              <option value="/src/assets/images/armaria_bancada_servico_1796825526444.jpg">Foto Bancada Armaria</option>
-              <option value="/src/assets/images/infra_clube_lounges_1796825524459.jpg">Foto Lounge / Infraestrutura</option>
-              <option value="/assets/aistudio/lobo_casamata_cutout_edited_097dc3ac.png">Lobo Oficial Casamata</option>
-            </select>
+              onChange={(url) => setMediaForm({ ...mediaForm, url })}
+              theme={theme}
+            />
             <textarea
-              rows={2}
-              placeholder="Descrição..."
+              rows={3}
+              placeholder="Descrição do evento ou registro fotográfico..."
               value={mediaForm.descricao}
               onChange={(e) => setMediaForm({ ...mediaForm, descricao: e.target.value })}
               className="w-full px-3 py-2 text-sm rounded-lg border bg-transparent"
@@ -751,94 +1070,112 @@ export function CalendarCoursesPanel({
               className="w-full py-2.5 rounded-lg text-xs font-semibold text-white cursor-pointer"
               style={{ backgroundColor: theme.accent }}
             >
-              Publicar Mídia
+              {editingMediaId ? 'Salvar Alterações da Mídia' : 'Publicar Mídia'}
             </button>
           </form>
 
-          <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {mediaItems.map((m) => (
-              <div
-                key={m.id}
-                className="rounded-xl border p-3 flex items-center justify-between gap-3"
-                style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder }}
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <img src={m.url} alt={m.titulo} referrerPolicy="no-referrer" className="w-14 h-14 rounded object-cover shrink-0" />
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold truncate">{m.titulo}</div>
-                    <div className="text-[11px]" style={{ color: theme.textMuted }}>{m.tipo} · {m.categoria}</div>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await apiRequest(`/api/media/${m.id}`, { method: 'DELETE' });
-                    await onRefresh();
-                  }}
-                  aria-label="Excluir mídia"
-                  className="p-1.5 text-red-500 cursor-pointer"
+          <div className="lg:col-span-7 space-y-3">
+            {visibleMedia.length === 0 ? (
+              <div className="rounded-xl border p-6 text-center text-xs" style={{ borderColor: theme.surfaceBorder, color: theme.textMuted }}>
+                Nenhuma mídia encontrada neste filtro.
+              </div>
+            ) : (
+              visibleMedia.map((m) => (
+                <div
+                  key={m.id}
+                  className={`rounded-xl border p-3.5 flex items-start justify-between gap-3 ${m.archived ? 'opacity-70' : ''}`}
+                  style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder }}
                 >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {sub === 'instrutores' && isAdmin && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {instructors.length === 0 ? (
-            <div className="text-xs" style={{ color: theme.textMuted }}>Nenhum instrutor cadastrado.</div>
-          ) : (
-            instructors.map((inst) => (
-              <div
-                key={inst.id}
-                className="rounded-xl border p-4 flex items-center justify-between gap-3"
-                style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder }}
-              >
-                <div className="min-w-0">
-                  <div className="font-semibold text-sm truncate" style={{ color: theme.textPrimary }}>
-                    {inst.nome}
+                  <div className="flex items-start gap-3 min-w-0 flex-1">
+                    <img
+                      src={m.url}
+                      alt={m.titulo}
+                      referrerPolicy="no-referrer"
+                      className="w-16 h-16 rounded-lg object-cover shrink-0 border"
+                      style={{ borderColor: theme.surfaceBorder }}
+                    />
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-semibold truncate" style={{ color: theme.textPrimary }}>
+                          {m.titulo}
+                        </span>
+                        {m.archived && (
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase bg-amber-500/20 text-amber-600 dark:text-amber-300">
+                            Arquivado
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] font-mono-num" style={{ color: theme.accent }}>
+                        {m.tipo.toUpperCase()} · {m.categoria.toUpperCase()} · {formatDateBR(m.data)}
+                      </div>
+                      {m.descricao && (
+                        <p className="text-xs mt-0.5 line-clamp-2" style={{ color: theme.textMuted }}>
+                          {m.descricao}
+                        </p>
+                      )}
+                    </div>
                   </div>
-                  <div className="text-xs" style={{ color: theme.accent }}>
-                    {inst.especialidade}
-                  </div>
-                  <div className="text-xs mt-0.5 truncate" style={{ color: theme.textMuted }}>
-                    {inst.registro}
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingMediaId(m.id);
+                        setMediaForm({
+                          titulo: m.titulo,
+                          tipo: m.tipo,
+                          categoria: m.categoria,
+                          url: m.url,
+                          data: m.data || new Date().toISOString().slice(0, 10),
+                          descricao: m.descricao,
+                        });
+                      }}
+                      title="Editar mídia"
+                      className="p-1.5 rounded hover:bg-white/10 cursor-pointer"
+                      style={{ color: theme.textPrimary }}
+                    >
+                      <Pencil className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleArchiveMedia(m)}
+                      title={m.archived ? 'Restaurar mídia no site' : 'Arquivar mídia do site'}
+                      className="p-1.5 rounded hover:bg-amber-500/10 text-amber-600 dark:text-amber-400 cursor-pointer"
+                    >
+                      {m.archived ? <ArchiveRestore className="w-4 h-4" /> : <Archive className="w-4 h-4" />}
+                    </button>
+                    {confirmKey === `media-${m.id}` ? (
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteMedia(m.id)}
+                          className="px-2 py-1 rounded text-[11px] font-semibold bg-red-600 text-white cursor-pointer"
+                        >
+                          Confirmar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmKey(null)}
+                          className="px-2 py-1 rounded text-[11px] border cursor-pointer"
+                          style={{ borderColor: theme.surfaceBorder }}
+                        >
+                          Cancelar
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmKey(`media-${m.id}`)}
+                        title="Excluir mídia"
+                        className="p-1.5 text-red-500 hover:bg-red-500/10 rounded cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
                   </div>
                 </div>
-                {confirmKey === `inst-${inst.id}` ? (
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteInstructor(inst.id)}
-                      className="px-2 py-1 rounded text-[11px] font-semibold bg-red-600 text-white cursor-pointer"
-                    >
-                      Confirmar
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setConfirmKey(null)}
-                      className="px-2 py-1 rounded text-[11px] border cursor-pointer"
-                      style={{ borderColor: theme.surfaceBorder }}
-                    >
-                      Cancelar
-                    </button>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setConfirmKey(`inst-${inst.id}`)}
-                    aria-label="Excluir instrutor"
-                    className="p-1.5 text-red-500 hover:bg-red-500/10 rounded cursor-pointer shrink-0"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                )}
-              </div>
-            ))
-          )}
+              ))
+            )}
+          </div>
         </div>
       )}
     </div>

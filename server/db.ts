@@ -78,14 +78,107 @@ export function toPublicUser(user: StoredUser): UserPublic {
   return pub;
 }
 
+export function getDefaultSiteSettingsFields(): Omit<
+  SiteSettings,
+  'activeTheme' | 'announcementText' | 'clubPhone' | 'clubWhatsapp' | 'clubEmail' | 'clubAddress' | 'wolfInteractiveEnabled' | 'updatedAt'
+> {
+  return {
+    clubHours: 'Terça a Domingo: 09h00 às 21h00',
+    footerDescription:
+      'Clube de tiro esportivo, escola de formação, armaria especializada e loja técnica em Betim — Minas Gerais.',
+    heroEyebrow: 'Betim · Minas Gerais · Estande Indoor & Armaria',
+    heroTitle: 'Casamata Clube de Tiro e Caça',
+    heroSubtitle:
+      'Estrutura completa para tiro esportivo, formação com instrutores credenciados, armaria de precisão, loja técnica e controle integrado de habitualidades e provas.',
+    heroStats: [
+      { value: '10 Pistas', label: 'Estande indoor climatizado com alvos automatizados' },
+      { value: '100% Credenciado', label: 'Instrutores IAT PF e arbitragem CBTP' },
+      { value: 'Armaria Própria', label: 'Manutenção, customização e rastreio completo' },
+      { value: 'Ter a Dom', label: 'Aberto das 09h às 21h em Betim — MG' },
+    ],
+    pillarsTitle: '01. Estrutura, Armaria e Formação',
+    pillarsSubtitle: 'Serviços dedicados a filiados, competidores e iniciantes com acompanhamento técnico.',
+    pillarInfraImageUrl: '/src/assets/images/hero_estande_tiro_1796825525225.jpg',
+    pillarInfraEyebrow: 'Infraestrutura · Betim / MG',
+    pillarInfraTitle: 'Estandes Indoor, Sala de Aula e Lounge de Convivência',
+    pillarInfraDesc:
+      'Acústica tratada, exaustão de alta vazão, baias individuais em aço balístico e lounge climatizado para receber atletas e familiares.',
+    pillarArmariaImageUrl: '/src/assets/images/armaria_bancada_servico_1796825526444.jpg',
+    pillarArmariaEyebrow: 'Armaria Especializada',
+    pillarArmariaTitle: 'Manutenção, Customização e Agendamento de Envio',
+    pillarArmariaDesc:
+      'Solicite orçamento online ou agende a entrega do seu equipamento com protocolo completo de CRAF, SIGMA e SINARM.',
+    pillarInstructorsTitle: 'Instrutores Credenciados e Cursos Práticos',
+    pillarInstructorsDesc:
+      'Conheça os currículos da nossa equipe e garanta vaga nas próximas turmas de pistola, precisão e armas longas.',
+    instructorsEyebrow: 'Corpo Técnico Casamata',
+    instructorsTitle: 'Instrutores Credenciados',
+    instructorsSubtitle:
+      'Nossa equipe reúne profissionais credenciados pela Polícia Federal, árbitros desportivos e especialistas em segurança no estande.',
+    infrastructureEyebrow: 'Unidade Betim · Angola',
+    infrastructureTitle: 'Infraestrutura Casamata',
+    infrastructureSubtitle:
+      'Cada ambiente foi projetado para unir rigor técnico, conforto para toda a família e segurança certificada pelos órgãos reguladores.',
+    infrastructureSpaces: [
+      {
+        id: 'inf-1',
+        title: '01. Estande Indoor de 10 Pistas Automatizadas',
+        subtitle: 'Segurança balística, conforto térmico e acústico',
+        description:
+          'Baias individuais revestidas em aço balístico com iluminação direcional sem reflexo, transportadores motorizados de alvos até 25 metros, piso antiderrapante e sistema contínuo de renovação e filtragem de ar.',
+        imageUrl: '/src/assets/images/hero_estande_tiro_1796825525225.jpg',
+      },
+      {
+        id: 'inf-2',
+        title: '02. Lounge Climatizado, Recepção e Sala de Aula',
+        subtitle: 'Acolhimento para filiados, convidados e familiares',
+        description:
+          'Recepção integrada com controle digital de comandas, área de convivência com visão panorâmica para o ambiente de treinamento e sala de aula equipada com recursos audiovisuais para cursos teóricos e briefings.',
+        imageUrl: '/src/assets/images/infra_clube_lounges_1796825524459.jpg',
+      },
+      {
+        id: 'inf-3',
+        title: '03. Oficina de Armaria e Cofre de Alta Segurança',
+        subtitle: 'Manutenção técnica e guarda controlada',
+        description:
+          'Bancada profissional equipada com paquímetros, torquímetros, cuba ultrassônica e ferramentas dedicadas. Controle rigoroso de entrada, movimentação e entrega de armas vinculadas a CRAF, SIGMA e SINARM.',
+        imageUrl: '/src/assets/images/armaria_bancada_servico_1796825526444.jpg',
+      },
+    ],
+    contactEyebrow: 'Atendimento Casamata',
+    contactTitle: 'Fale Conosco',
+    contactSubtitle:
+      'Tire dúvidas sobre filiação, cursos, visitas acompanhadas, documentação CR ou loja virtual.',
+    mapAddressLabel: 'Av. Edmeia Mattos Lazzarotti, 1101 · Betim - MG',
+  };
+}
+
+function normalizeDatabase(db: CasamataDatabase): CasamataDatabase {
+  const defaults = getDefaultSiteSettingsFields();
+  db.settings = {
+    ...defaults,
+    ...db.settings,
+    heroStats:
+      Array.isArray(db.settings?.heroStats) && db.settings.heroStats.length > 0
+        ? db.settings.heroStats
+        : defaults.heroStats,
+    infrastructureSpaces:
+      Array.isArray(db.settings?.infrastructureSpaces)
+        ? db.settings.infrastructureSpaces
+        : defaults.infrastructureSpaces,
+  };
+  return db;
+}
+
 function createSeedDatabase(): CasamataDatabase {
   const now = new Date().toISOString();
   return {
     adminClaimed: false,
     settings: {
+      ...getDefaultSiteSettingsFields(),
       activeTheme: 'padrao',
       announcementText: 'Horário de funcionamento: Terça a Domingo das 09h às 21h — Agende sua pista ou curso!',
-      clubPhone: '(31) 99702-1160',
+      clubPhone: '(31) 9 9702-1160',
       clubWhatsapp: '5531997021160',
       clubEmail: 'contato@casamataclubedetiro.com.br',
       clubAddress: 'Av. Edmeia Mattos Lazzarotti, 1101, Angola, CEP 32604-225 - Betim | Minas Gerais',
@@ -860,7 +953,7 @@ export async function initDatabase(): Promise<void> {
   if (connected) {
     const remoteState = await loadStateFromMySQL();
     if (remoteState) {
-      cachedDb = remoteState;
+      cachedDb = normalizeDatabase(remoteState);
       return;
     }
     const seeded = loadDb();
@@ -879,7 +972,7 @@ export function loadDb(): CasamataDatabase {
     if (fs.existsSync(DB_FILE)) {
       const raw = fs.readFileSync(DB_FILE, 'utf-8');
       const parsed = JSON.parse(raw) as CasamataDatabase;
-      cachedDb = parsed;
+      cachedDb = normalizeDatabase(parsed);
       return cachedDb;
     }
   } catch (err) {

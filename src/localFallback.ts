@@ -102,14 +102,104 @@ function toPublicUser(user: LocalStoredUser): UserPublic {
   return pub;
 }
 
+function getDefaultStaticSiteFields() {
+  return {
+    clubHours: 'Terça a Domingo: 09h00 às 21h00',
+    footerDescription:
+      'Clube de tiro esportivo, escola de formação, armaria especializada e loja técnica em Betim — Minas Gerais.',
+    heroEyebrow: 'Betim · Minas Gerais · Estande Indoor & Armaria',
+    heroTitle: 'Casamata Clube de Tiro e Caça',
+    heroSubtitle:
+      'Estrutura completa para tiro esportivo, formação com instrutores credenciados, armaria de precisão, loja técnica e controle integrado de habitualidades e provas.',
+    heroStats: [
+      { value: '10 Pistas', label: 'Estande indoor climatizado com alvos automatizados' },
+      { value: '100% Credenciado', label: 'Instrutores IAT PF e arbitragem CBTP' },
+      { value: 'Armaria Própria', label: 'Manutenção, customização e rastreio completo' },
+      { value: 'Ter a Dom', label: 'Aberto das 09h às 21h em Betim — MG' },
+    ],
+    pillarsTitle: '01. Estrutura, Armaria e Formação',
+    pillarsSubtitle: 'Serviços dedicados a filiados, competidores e iniciantes com acompanhamento técnico.',
+    pillarInfraImageUrl: '/src/assets/images/hero_estande_tiro_1796825525225.jpg',
+    pillarInfraEyebrow: 'Infraestrutura · Betim / MG',
+    pillarInfraTitle: 'Estandes Indoor, Sala de Aula e Lounge de Convivência',
+    pillarInfraDesc:
+      'Acústica tratada, exaustão de alta vazão, baias individuais em aço balístico e lounge climatizado para receber atletas e familiares.',
+    pillarArmariaImageUrl: '/src/assets/images/armaria_bancada_servico_1796825526444.jpg',
+    pillarArmariaEyebrow: 'Armaria Especializada',
+    pillarArmariaTitle: 'Manutenção, Customização e Agendamento de Envio',
+    pillarArmariaDesc:
+      'Solicite orçamento online ou agende a entrega do seu equipamento com protocolo completo de CRAF, SIGMA e SINARM.',
+    pillarInstructorsTitle: 'Instrutores Credenciados e Cursos Práticos',
+    pillarInstructorsDesc:
+      'Conheça os currículos da nossa equipe e garanta vaga nas próximas turmas de pistola, precisão e armas longas.',
+    instructorsEyebrow: 'Corpo Técnico Casamata',
+    instructorsTitle: 'Instrutores Credenciados',
+    instructorsSubtitle:
+      'Nossa equipe reúne profissionais credenciados pela Polícia Federal, árbitros desportivos e especialistas em segurança no estande.',
+    infrastructureEyebrow: 'Unidade Betim · Angola',
+    infrastructureTitle: 'Infraestrutura Casamata',
+    infrastructureSubtitle:
+      'Cada ambiente foi projetado para unir rigor técnico, conforto para toda a família e segurança certificada pelos órgãos reguladores.',
+    infrastructureSpaces: [
+      {
+        id: 'inf-1',
+        title: '01. Estande Indoor de 10 Pistas Automatizadas',
+        subtitle: 'Segurança balística, conforto térmico e acústico',
+        description:
+          'Baias individuais revestidas em aço balístico com iluminação direcional sem reflexo, transportadores motorizados de alvos até 25 metros, piso antiderrapante e sistema contínuo de renovação e filtragem de ar.',
+        imageUrl: '/src/assets/images/hero_estande_tiro_1796825525225.jpg',
+      },
+      {
+        id: 'inf-2',
+        title: '02. Lounge Climatizado, Recepção e Sala de Aula',
+        subtitle: 'Acolhimento para filiados, convidados e familiares',
+        description:
+          'Recepção integrada com controle digital de comandas, área de convivência com visão panorâmica para o ambiente de treinamento e sala de aula equipada com recursos audiovisuais para cursos teóricos e briefings.',
+        imageUrl: '/src/assets/images/infra_clube_lounges_1796825524459.jpg',
+      },
+      {
+        id: 'inf-3',
+        title: '03. Oficina de Armaria e Cofre de Alta Segurança',
+        subtitle: 'Manutenção técnica e guarda controlada',
+        description:
+          'Bancada profissional equipada com paquímetros, torquímetros, cuba ultrassônica e ferramentas dedicadas. Controle rigoroso de entrada, movimentação e entrega de armas vinculadas a CRAF, SIGMA e SINARM.',
+        imageUrl: '/src/assets/images/armaria_bancada_servico_1796825526444.jpg',
+      },
+    ],
+    contactEyebrow: 'Atendimento Casamata',
+    contactTitle: 'Fale Conosco',
+    contactSubtitle:
+      'Tire dúvidas sobre filiação, cursos, visitas acompanhadas, documentação CR ou loja virtual.',
+    mapAddressLabel: 'Av. Edmeia Mattos Lazzarotti, 1101 · Betim - MG',
+  };
+}
+
+function normalizeStaticDb(db: LocalDatabase): LocalDatabase {
+  const defaults = getDefaultStaticSiteFields();
+  db.settings = {
+    ...defaults,
+    ...db.settings,
+    heroStats:
+      Array.isArray(db.settings?.heroStats) && db.settings.heroStats.length > 0
+        ? db.settings.heroStats
+        : defaults.heroStats,
+    infrastructureSpaces:
+      Array.isArray(db.settings?.infrastructureSpaces)
+        ? db.settings.infrastructureSpaces
+        : defaults.infrastructureSpaces,
+  };
+  return db;
+}
+
 function createInitialStaticDb(): LocalDatabase {
   const now = new Date().toISOString();
   return {
     adminClaimed: false,
     settings: {
+      ...getDefaultStaticSiteFields(),
       activeTheme: 'padrao',
       announcementText: 'Horário de funcionamento: Terça a Domingo das 09h às 21h — Agende sua pista ou curso!',
-      clubPhone: '(31) 99702-1160',
+      clubPhone: '(31) 9 9702-1160',
       clubWhatsapp: '5531997021160',
       clubEmail: 'contato@casamataclubedetiro.com.br',
       clubAddress: 'Av. Edmeia Mattos Lazzarotti, 1101, Angola, CEP 32604-225 - Betim | Minas Gerais',
@@ -884,8 +974,8 @@ function loadStaticDb(): LocalDatabase {
     if (raw) {
       const parsed = JSON.parse(raw) as LocalDatabase;
       if (parsed && parsed.settings && Array.isArray(parsed.users)) {
-        memoryFallbackDb = parsed;
-        return parsed;
+        memoryFallbackDb = normalizeStaticDb(parsed);
+        return memoryFallbackDb;
       }
     }
   } catch {
@@ -936,12 +1026,15 @@ export async function handleStaticFallbackRequest<T>(
     const needsAdminClaim = !db.adminClaimed && (!adminUser || !adminUser.passwordHash);
     return {
       needsAdminClaim,
-      settings: db.settings,
-      instructors: db.instructors,
-      courses: db.courses,
-      calendarEvents: db.calendarEvents,
+      settings: {
+        ...db.settings,
+        infrastructureSpaces: (db.settings.infrastructureSpaces || []).filter((sp) => !sp.archived),
+      },
+      instructors: db.instructors.filter((i) => !i.archived),
+      courses: db.courses.filter((c) => !c.archived),
+      calendarEvents: db.calendarEvents.filter((e) => !e.archived),
       storeProducts: db.storeProducts,
-      mediaItems: db.mediaItems,
+      mediaItems: db.mediaItems.filter((m) => !m.archived),
     } as T;
   }
 
@@ -1141,6 +1234,54 @@ export async function handleStaticFallbackRequest<T>(
     return { settings: db.settings } as T;
   }
 
+  if (method === 'PATCH' && path === '/api/settings/site') {
+    const actor = getAuthedUser(db);
+    if (!actor.roles.includes('administrador')) throw new Error('Apenas administradores podem editar o site.');
+    db.settings = {
+      ...db.settings,
+      ...(body as Partial<SiteSettings>),
+      updatedAt: new Date().toISOString(),
+    };
+    saveStaticDb(db);
+    return { settings: db.settings } as T;
+  }
+
+  // INSTRUCTORS
+  if (method === 'POST' && path === '/api/instructors') {
+    const actor = getAuthedUser(db);
+    if (!actor.roles.includes('administrador')) throw new Error('Apenas administradores podem gerenciar instrutores.');
+    const instructor: Instructor = {
+      id: makeId('inst'),
+      nome: String(body.nome || '').trim(),
+      especialidade: String(body.especialidade || 'Instrutor de Tiro').trim(),
+      registro: String(body.registro || 'IAT Credenciado').trim(),
+      descricao: String(body.descricao || '').trim(),
+      curriculo: Array.isArray(body.curriculo) ? body.curriculo.map(String).filter(Boolean) : [],
+      fotoUrl: String(body.fotoUrl || '/src/assets/images/curso_instrutor_tiro_1796825528326.jpg'),
+      archived: false,
+    };
+    db.instructors.push(instructor);
+    saveStaticDb(db);
+    return { instructor } as T;
+  }
+
+  if (method === 'PATCH' && path.startsWith('/api/instructors/')) {
+    const actor = getAuthedUser(db);
+    if (!actor.roles.includes('administrador')) throw new Error('Apenas administradores podem gerenciar instrutores.');
+    const id = path.slice('/api/instructors/'.length);
+    const inst = db.instructors.find((i) => i.id === id);
+    if (!inst) throw new Error('Instrutor não encontrado.');
+    if (typeof body.nome === 'string' && body.nome.trim()) inst.nome = body.nome.trim();
+    if (typeof body.especialidade === 'string') inst.especialidade = body.especialidade.trim();
+    if (typeof body.registro === 'string') inst.registro = body.registro.trim();
+    if (typeof body.descricao === 'string') inst.descricao = body.descricao.trim();
+    if (Array.isArray(body.curriculo)) inst.curriculo = body.curriculo.map(String).filter(Boolean);
+    if (typeof body.fotoUrl === 'string' && body.fotoUrl.trim()) inst.fotoUrl = body.fotoUrl.trim();
+    if (typeof body.archived === 'boolean') inst.archived = body.archived;
+    saveStaticDb(db);
+    return { instructor: inst } as T;
+  }
+
   // USERS
   if (method === 'POST' && path === '/api/users') {
     const actor = getAuthedUser(db);
@@ -1249,6 +1390,24 @@ export async function handleStaticFallbackRequest<T>(
     return { event: evt } as T;
   }
 
+  if (method === 'PATCH' && path.startsWith('/api/calendar/')) {
+    getAuthedUser(db);
+    const id = path.slice('/api/calendar/'.length);
+    const evt = db.calendarEvents.find((e) => e.id === id);
+    if (!evt) throw new Error('Evento não encontrado.');
+    if (typeof body.titulo === 'string' && body.titulo.trim()) evt.titulo = body.titulo.trim();
+    if (typeof body.categoria === 'string') evt.categoria = body.categoria as CalendarCategory;
+    if (typeof body.data === 'string' && body.data.trim()) evt.data = body.data.trim();
+    if (typeof body.horarioInicio === 'string') evt.horarioInicio = body.horarioInicio.trim();
+    if (typeof body.horarioFim === 'string') evt.horarioFim = body.horarioFim.trim();
+    if (typeof body.local === 'string') evt.local = body.local.trim();
+    if (typeof body.descricao === 'string') evt.descricao = body.descricao.trim();
+    if (typeof body.archived === 'boolean') evt.archived = body.archived;
+    db.calendarEvents.sort((a, b) => a.data.localeCompare(b.data));
+    saveStaticDb(db);
+    return { event: evt } as T;
+  }
+
   if (method === 'DELETE' && path.startsWith('/api/calendar/')) {
     getAuthedUser(db);
     const id = path.slice('/api/calendar/'.length);
@@ -1274,9 +1433,34 @@ export async function handleStaticFallbackRequest<T>(
       vagasOcupadas: 0,
       descricao: String(body.descricao || ''),
       imagemUrl: String(body.imagemUrl || '/src/assets/images/curso_instrutor_tiro_1796825528326.jpg'),
-      status: 'aberto',
+      status: (['aberto', 'encerrado', 'em-breve'].includes(String(body.status)) ? body.status : 'aberto') as Course['status'],
+      archived: false,
     };
     db.courses.unshift(course);
+    saveStaticDb(db);
+    return { course } as T;
+  }
+
+  if (method === 'PATCH' && path.startsWith('/api/courses/')) {
+    getAuthedUser(db);
+    const id = path.slice('/api/courses/'.length);
+    const course = db.courses.find((c) => c.id === id);
+    if (!course) throw new Error('Curso não encontrado.');
+    if (typeof body.titulo === 'string' && body.titulo.trim()) course.titulo = body.titulo.trim();
+    if (typeof body.categoria === 'string') course.categoria = body.categoria.trim();
+    if (typeof body.data === 'string' && body.data.trim()) course.data = body.data.trim();
+    if (typeof body.horario === 'string') course.horario = body.horario.trim();
+    if (typeof body.cargaHoraria === 'string') course.cargaHoraria = body.cargaHoraria.trim();
+    if (typeof body.instrutorNome === 'string') course.instrutorNome = body.instrutorNome.trim();
+    if (body.valorSocio !== undefined) course.valorSocio = Number(body.valorSocio) || 0;
+    if (body.valorNaoSocio !== undefined) course.valorNaoSocio = Number(body.valorNaoSocio) || 0;
+    if (body.vagasTotais !== undefined) course.vagasTotais = Number(body.vagasTotais) || course.vagasTotais;
+    if (typeof body.descricao === 'string') course.descricao = body.descricao.trim();
+    if (typeof body.imagemUrl === 'string' && body.imagemUrl.trim()) course.imagemUrl = body.imagemUrl.trim();
+    if (['aberto', 'encerrado', 'em-breve'].includes(String(body.status))) {
+      course.status = body.status as Course['status'];
+    }
+    if (typeof body.archived === 'boolean') course.archived = body.archived;
     saveStaticDb(db);
     return { course } as T;
   }
@@ -1292,17 +1476,41 @@ export async function handleStaticFallbackRequest<T>(
   // MEDIA
   if (method === 'POST' && path === '/api/media') {
     getAuthedUser(db);
+    const urlStr = String(body.url || '/src/assets/images/hero_estande_tiro_1796825525225.jpg');
     const item: MediaItem = {
       id: makeId('med'),
       titulo: String(body.titulo || '').trim(),
       tipo: body.tipo === 'video' ? 'video' : 'foto',
       categoria: (body.categoria as MediaItem['categoria']) || 'evento',
-      url: String(body.url || '/src/assets/images/hero_estande_tiro_1796825525225.jpg'),
-      thumbnailUrl: String(body.thumbnailUrl || '/src/assets/images/hero_estande_tiro_1796825525225.jpg'),
+      url: urlStr,
+      thumbnailUrl: String(body.thumbnailUrl || urlStr),
       data: String(body.data || new Date().toISOString().slice(0, 10)),
       descricao: String(body.descricao || ''),
+      archived: false,
     };
     db.mediaItems.unshift(item);
+    saveStaticDb(db);
+    return { mediaItem: item } as T;
+  }
+
+  if (method === 'PATCH' && path.startsWith('/api/media/')) {
+    getAuthedUser(db);
+    const id = path.slice('/api/media/'.length);
+    const item = db.mediaItems.find((m) => m.id === id);
+    if (!item) throw new Error('Mídia não encontrada.');
+    if (typeof body.titulo === 'string' && body.titulo.trim()) item.titulo = body.titulo.trim();
+    if (body.tipo === 'foto' || body.tipo === 'video') item.tipo = body.tipo;
+    if (['evento', 'armaria', 'estande', 'competicao'].includes(String(body.categoria))) {
+      item.categoria = body.categoria as MediaItem['categoria'];
+    }
+    if (typeof body.url === 'string' && body.url.trim()) {
+      item.url = body.url.trim();
+      if (!body.thumbnailUrl) item.thumbnailUrl = item.url;
+    }
+    if (typeof body.thumbnailUrl === 'string' && body.thumbnailUrl.trim()) item.thumbnailUrl = body.thumbnailUrl.trim();
+    if (typeof body.data === 'string' && body.data.trim()) item.data = body.data.trim();
+    if (typeof body.descricao === 'string') item.descricao = body.descricao.trim();
+    if (typeof body.archived === 'boolean') item.archived = body.archived;
     saveStaticDb(db);
     return { mediaItem: item } as T;
   }
