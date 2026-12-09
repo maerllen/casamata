@@ -1,18 +1,10 @@
-// Centralized API client holding Bearer token in memory only (never in localStorage/sessionStorage)
-import {
-  activateStaticFallback,
-  clearStaticSession,
-  handleStaticFallbackRequest,
-  isStaticFallbackActive,
-} from './localFallback';
+// Centralized API client holding Bearer token in memory only (never in localStorage/sessionStorage).
+// All create, edit, update, and delete operations persist exclusively via the server MySQL API (/api/*).
 
 let inMemoryToken: string | null = null;
 
 export function setAuthToken(token: string | null): void {
   inMemoryToken = token;
-  if (!token) {
-    clearStaticSession();
-  }
 }
 
 export function getAuthToken(): string | null {
@@ -26,10 +18,6 @@ export async function apiRequest<T>(
     body?: unknown;
   } = {}
 ): Promise<T> {
-  if (isStaticFallbackActive()) {
-    return handleStaticFallbackRequest<T>(url, options);
-  }
-
   const headers: Record<string, string> = {
     Accept: 'application/json',
   };
@@ -48,36 +36,30 @@ export async function apiRequest<T>(
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
     });
   } catch {
-    // Backend server unavailable (e.g. static deployment on Hostinger)
-    activateStaticFallback();
-    return handleStaticFallbackRequest<T>(url, options);
+    throw new Error(
+      'Não foi possível conectar ao servidor e ao banco de dados MySQL. Verifique sua conexão ou a disponibilidade do servidor.'
+    );
   }
 
   const contentType = (res.headers.get('content-type') || '').toLowerCase();
   if (!contentType.includes('application/json')) {
-    // Static host returned HTML (e.g. SPA fallback index.html or 404 HTML page) for /api/*
-    activateStaticFallback();
-    return handleStaticFallbackRequest<T>(url, options);
+    throw new Error(
+      'A API do servidor (/api) não respondeu em JSON. Verifique se o backend PHP/Node e o arquivo .env do MySQL estão ativos na hospedagem.'
+    );
   }
 
   let data: unknown;
   try {
     data = await res.json();
   } catch {
-    activateStaticFallback();
-    return handleStaticFallbackRequest<T>(url, options);
+    throw new Error('Resposta inválida recebida do servidor do banco de dados.');
   }
 
   if (!res.ok) {
-    // If bootstrap route itself is missing on a static proxy, fall back cleanly
-    if (url === '/api/public/bootstrap' && (res.status === 404 || res.status === 405 || res.status >= 502)) {
-      activateStaticFallback();
-      return handleStaticFallbackRequest<T>(url, options);
-    }
     const errMsg =
       data && typeof data === 'object' && 'error' in data && typeof (data as { error?: unknown }).error === 'string'
         ? (data as { error: string }).error
-        : `Erro HTTP ${res.status}`;
+        : `Erro HTTP ${res.status} ao comunicar com o banco de dados.`;
     throw new Error(errMsg);
   }
 

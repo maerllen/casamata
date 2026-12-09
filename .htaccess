@@ -3,13 +3,22 @@ DirectoryIndex dist/index.html site/index.html index.html
 <IfModule mod_rewrite.c>
   RewriteEngine On
 
-  # Block direct web access to server code, configs, database scripts, and env files
+  # Preserve Authorization Bearer header for PHP API on Apache/Hostinger
+  RewriteCond %{HTTP:Authorization} ^(.*)
+  RewriteRule .* - [E=HTTP_AUTHORIZATION:%1]
+
+  # Block direct web access to server code, internal PHP includes, configs, database scripts, and env files
   RewriteRule ^(\.git|\.env|server\.ts|server/|data/|database/|node_modules/|package\.json|package-lock\.json|tsconfig\.json|vite\.config\.ts|metadata\.json) - [F,L]
+  RewriteRule ^api/(db|helpers)\.php$ - [F,L]
   RewriteRule ^src/.*\.(ts|tsx)$ - [F,L]
   RewriteRule ^dist/server\.mjs$ - [F,L]
 
-  # Do not rewrite API calls into index.html on static Apache hosting
-  RewriteRule ^api/ - [R=404,L]
+  # Route all /api/* requests to PHP + PDO MySQL backend on Hostinger Apache hosting
+  RewriteRule ^api/(.*)$ api/index.php [QSA,L]
+
+  # Serve uploaded images and videos directly from uploads/
+  RewriteCond %{DOCUMENT_ROOT}/uploads/$1 -f
+  RewriteRule ^uploads/(.+)$ uploads/$1 [L]
 
   # Stop rewriting if request already targets dist/, site/, or public/
   RewriteRule ^(dist|site|public)/ - [L]

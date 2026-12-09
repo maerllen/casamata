@@ -12,7 +12,7 @@ import {
   verifyPassword,
   type StoredUser,
 } from './server/db';
-import { isMySQLActive } from './server/mysql';
+import { getMySQLStatus, isMySQLActive } from './server/mysql';
 import {
   calculateShippingQuote,
   formatCep,
@@ -3051,10 +3051,18 @@ app.get('/api/admin/env-template', requireAuth, requireRoles('administrador'), (
   res.json({ filename: '.env.example', content });
 });
 
+app.get('/api/admin/db-status', requireAuth, requireRoles('administrador'), (_req, res) => {
+  res.json({ mysql: getMySQLStatus() });
+});
+
 app.get('/api/health', (_req, res) => {
+  const status = getMySQLStatus();
   res.json({
     status: 'ok',
     databaseMode: isMySQLActive() ? 'mysql' : 'local-persistent',
+    mysqlConfigured: status.configured,
+    mysqlConnected: status.connected,
+    lastSyncAt: status.lastSyncAt,
   });
 });
 

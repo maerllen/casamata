@@ -66,12 +66,26 @@ const DB_FILE = path.join(DATA_DIR, 'casamata-db.json');
 
 export function hashPassword(password: string): string {
   const salt = crypto.randomBytes(16).toString('hex');
-  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
-  return `${salt}:${derived}`;
+  const iterations = 100000;
+  const derived = crypto.pbkdf2Sync(password, salt, iterations, 32, 'sha256').toString('hex');
+  return `pbkdf2:${iterations}:${salt}:${derived}`;
 }
 
 export function verifyPassword(password: string, storedHash: string): boolean {
-  if (!storedHash || !storedHash.includes(':')) return false;
+  if (!storedHash) return false;
+  if (storedHash.startsWith('pbkdf2:')) {
+    const parts = storedHash.split(':');
+    if (parts.length !== 4) return false;
+    const iterations = Number(parts[1]);
+    const salt = parts[2];
+    const keyHex = parts[3];
+    if (!Number.isFinite(iterations) || iterations < 10000 || !salt || !keyHex) return false;
+    const derived = crypto.pbkdf2Sync(password, salt, iterations, keyHex.length / 2, 'sha256');
+    const storedBuf = Buffer.from(keyHex, 'hex');
+    if (derived.length !== storedBuf.length) return false;
+    return crypto.timingSafeEqual(derived, storedBuf);
+  }
+  if (!storedHash.includes(':')) return false;
   const [salt, keyHex] = storedHash.split(':');
   if (!salt || !keyHex) return false;
   const derived = crypto.scryptSync(password, salt, 64);
@@ -1103,7 +1117,7 @@ export async function initDatabase(): Promise<void> {
       return;
     }
     const seeded = loadDb();
-    enqueueSaveToMySQL(seeded);
+    await enqueueSaveToMySQL(seeded);
   } else {
     loadDb();
   }
