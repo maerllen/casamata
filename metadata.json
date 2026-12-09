@@ -1,0 +1,8 @@
+{
+  "name": "Casamata Clube de Tiro e Caça",
+  "description": "Site institucional, loja virtual, armaria e plataforma administrativa multi-níveis do Casamata Clube de Tiro e Caça em Betim - MG.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

@@ -1,0 +1,460 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Award,
+  Calendar,
+  ClipboardList,
+  Database,
+  ExternalLink,
+  LayoutDashboard,
+  LogOut,
+  Palette,
+  ShoppingBag,
+  Users,
+  Wrench,
+} from 'lucide-react';
+import { apiRequest, formatCurrency } from '../api';
+import type { ThemeConfig } from '../themes';
+import {
+  ALL_ROLES,
+  type CalendarEvent,
+  type Comanda,
+  type CompetitionResult,
+  type ConsumptionItem,
+  type ContactMessage,
+  type Course,
+  type CourseEnrollment,
+  type GunsmithOrder,
+  type GunsmithSchedule,
+  type Habitualidade,
+  type Instructor,
+  type MediaItem,
+  type MemberDocument,
+  type SiteSettings,
+  type StoreProduct,
+  type SupportTicket,
+  type UserPublic,
+  type UserRole,
+} from '../types';
+import { CasamataLogo } from '../components/CasamataLogo';
+import { ComandasModule } from './ComandasModule';
+import { ArmariaModule } from './ArmariaModule';
+import {
+  CalendarCoursesPanel,
+  StoreSalesPanel,
+  ThemesMarketingPanel,
+  UsersAccessPanel,
+} from './MarketingStoreUsersModules';
+import { FiliadoSupportModule } from './FiliadoSupportModule';
+
+export interface PortalData {
+  user: UserPublic;
+  settings: SiteSettings;
+  users: UserPublic[];
+  comandas: Comanda[];
+  consumptionItems: ConsumptionItem[];
+  storeProducts: StoreProduct[];
+  calendarEvents: CalendarEvent[];
+  courses: Course[];
+  courseEnrollments: CourseEnrollment[];
+  instructors: Instructor[];
+  mediaItems: MediaItem[];
+  gunsmithSchedules: GunsmithSchedule[];
+  gunsmithOrders: GunsmithOrder[];
+  competitionResults: CompetitionResult[];
+  habitualidades: Habitualidade[];
+  supportTickets: SupportTicket[];
+  documents: MemberDocument[];
+  contactMessages: ContactMessage[];
+}
+
+type PortalSectionId =
+  | 'resumo'
+  | 'comandas'
+  | 'filiado'
+  | 'armaria'
+  | 'loja'
+  | 'temas'
+  | 'calendario'
+  | 'usuarios';
+
+interface AdminPortalProps {
+  theme: ThemeConfig;
+  data: PortalData;
+  onRefresh: () => Promise<void>;
+  onGoToPublicSite: () => void;
+  onLogout: () => void;
+}
+
+export function AdminPortal({
+  theme,
+  data,
+  onRefresh,
+  onGoToPublicSite,
+  onLogout,
+}: AdminPortalProps) {
+  const realUser = data.user;
+  const isRealAdmin = realUser.roles.includes('administrador');
+
+  // Optional view-filter for Administrators so they can inspect each role's exact workspace
+  const [simulatedRole, setSimulatedRole] = useState<UserRole | 'all'>('all');
+
+  const effectiveRoles: UserRole[] = useMemo(() => {
+    if (isRealAdmin && simulatedRole !== 'all') {
+      return [simulatedRole];
+    }
+    return realUser.roles;
+  }, [isRealAdmin, simulatedRole, realUser.roles]);
+
+  const hasRole = (...allowed: UserRole[]) =>
+    effectiveRoles.includes('administrador') || effectiveRoles.some((r) => allowed.includes(r));
+
+  const navItems = useMemo(() => {
+    const list: {
+      id: PortalSectionId;
+      label: string;
+      icon: React.ComponentType<{ className?: string; style?: React.CSSProperties }>;
+    }[] = [
+      { id: 'resumo', label: 'Visão Geral', icon: LayoutDashboard },
+    ];
+    if (hasRole('recepcao', 'instrutor', 'armeiro', 'filiado')) {
+      list.push({ id: 'comandas', label: 'Comandas & Consumo', icon: ClipboardList });
+    }
+    if (hasRole('filiado', 'recepcao', 'instrutor', 'marketing')) {
+      list.push({ id: 'filiado', label: 'Filiado, Provas & Chamados', icon: Award });
+    }
+    if (hasRole('armeiro')) {
+      list.push({ id: 'armaria', label: 'Armaria & Armas', icon: Wrench });
+    }
+    if (hasRole('venda')) {
+      list.push({ id: 'loja', label: 'Loja Virtual (Vendas)', icon: ShoppingBag });
+    }
+    if (hasRole('marketing')) {
+      list.push({ id: 'temas', label: 'Temas & Lobo Mascote', icon: Palette });
+    }
+    if (hasRole('marketing', 'recepcao')) {
+      list.push({ id: 'calendario', label: 'Calendário, Cursos & Mídias', icon: Calendar });
+    }
+    if (hasRole('administrador', 'recepcao', 'marketing')) {
+      list.push({
+        id: 'usuarios',
+        label: hasRole('administrador') ? 'Usuários & Perfis' : 'Cadastro de Filiados',
+        icon: Users,
+      });
+    }
+    return list;
+  }, [effectiveRoles]);
+
+  const [activeSection, setActiveSection] = useState<PortalSectionId>('resumo');
+
+  // Keep active section valid when switching simulated view
+  const safeSection: PortalSectionId = navItems.some((i) => i.id === activeSection)
+    ? activeSection
+    : 'resumo';
+
+  const openComandasCount = data.comandas.filter((c) => c.status !== 'fechada').length;
+  const totalRevenueClosed = data.comandas
+    .filter((c) => c.status === 'fechada')
+    .reduce((acc, c) => acc + c.total, 0);
+  const openTicketsCount = data.supportTickets.filter((t) => t.status !== 'resolvido').length;
+  const activeGunsmithCount = data.gunsmithOrders.filter((o) => o.status !== 'Entregue').length;
+
+  return (
+    <div
+      className="min-h-screen flex flex-col lg:flex-row"
+      style={{ backgroundColor: theme.pageBg, color: theme.textPrimary }}
+    >
+      {/* Left Sidebar (260px) */}
+      <aside
+        className="w-full lg:w-64 shrink-0 border-b lg:border-b-0 lg:border-r flex flex-col justify-between"
+        style={{ backgroundColor: theme.footerBg, borderColor: 'rgba(255,255,255,0.08)', color: '#F3F4F6' }}
+      >
+        <div className="p-4 space-y-5">
+          <div className="flex items-center justify-between">
+            <CasamataLogo compact className="text-white" />
+          </div>
+
+          {/* Authenticated User Summary */}
+          <div className="p-3 rounded-lg bg-white/5 border border-white/10 space-y-1">
+            <div className="text-xs font-semibold truncate">{realUser.nome}</div>
+            <div className="text-[11px] text-neutral-400 truncate">{realUser.email}</div>
+            <div className="text-[11px] pt-1" style={{ color: theme.accent }}>
+              {realUser.roles.map((r) => ALL_ROLES.find((ar) => ar.id === r)?.label || r).join(' · ')}
+            </div>
+          </div>
+
+          {/* Admin Role Preview Filter */}
+          {isRealAdmin && (
+            <div className="space-y-1">
+              <label className="block text-[11px] text-neutral-400 font-medium">
+                Visão do Painel (Admin)
+              </label>
+              <select
+                value={simulatedRole}
+                onChange={(e) => setSimulatedRole(e.target.value as UserRole | 'all')}
+                className="w-full px-2.5 py-1.5 rounded-md bg-neutral-900 border border-white/15 text-xs text-white"
+              >
+                <option value="all">Administrador (Todos os Módulos)</option>
+                <option value="filiado">Visão: Filiado</option>
+                <option value="recepcao">Visão: Recepção</option>
+                <option value="instrutor">Visão: Instrutor</option>
+                <option value="armeiro">Visão: Armeiro</option>
+                <option value="venda">Visão: Venda</option>
+                <option value="marketing">Visão: Marketing</option>
+              </select>
+            </div>
+          )}
+
+          {/* Sidebar Nav */}
+          <nav className="space-y-1" aria-label="Módulos administrativos">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const active = safeSection === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveSection(item.id)}
+                  className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer text-left"
+                  style={{
+                    backgroundColor: active ? theme.accent : 'transparent',
+                    color: active ? '#FFFFFF' : '#D1D5DB',
+                  }}
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span className="truncate">{item.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        <div className="p-4 border-t border-white/10 space-y-2">
+          <button
+            type="button"
+            onClick={onGoToPublicSite}
+            className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold bg-white/10 hover:bg-white/15 text-white cursor-pointer"
+          >
+            <ExternalLink className="w-3.5 h-3.5" />
+            Ver Site Público
+          </button>
+          <button
+            type="button"
+            onClick={onLogout}
+            className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold text-neutral-300 hover:bg-white/5 cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            Sair do Portal
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Content Area */}
+      <div className="flex-1 flex flex-col min-w-0">
+        {/* Top Breadcrumb Bar */}
+        <header
+          className="h-14 border-b px-6 flex items-center justify-between gap-4 shrink-0"
+          style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder }}
+        >
+          <div className="text-xs font-medium truncate" style={{ color: theme.textMuted }}>
+            Portal Casamata /{' '}
+            <strong style={{ color: theme.textPrimary }}>
+              {navItems.find((i) => i.id === safeSection)?.label}
+            </strong>
+          </div>
+          <div className="text-xs font-mono-num" style={{ color: theme.textMuted }}>
+            Tema ativo: <strong style={{ color: theme.accent }}>{theme.shortLabel}</strong>
+          </div>
+        </header>
+
+        <main className="flex-1 p-6 max-w-6xl w-full mx-auto">
+          {safeSection === 'resumo' && (
+            <div className="space-y-8">
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+                <div>
+                  <h1 className="font-display text-4xl font-extrabold" style={{ color: theme.textPrimary }}>
+                    Bem-vindo, {realUser.nome}
+                  </h1>
+                  <p className="text-sm mt-1" style={{ color: theme.textMuted }}>
+                    Selecione qualquer módulo no menu lateral para operar o Casamata Clube de Tiro e Caça.
+                  </p>
+                </div>
+                {isRealAdmin && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const res = await apiRequest<{ filename: string; sql: string }>('/api/admin/mysql-script');
+                      const blob = new Blob([res.sql], { type: 'application/sql;charset=utf-8' });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = res.filename;
+                      document.body.appendChild(a);
+                      a.click();
+                      document.body.removeChild(a);
+                      URL.revokeObjectURL(url);
+                    }}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-semibold text-white cursor-pointer whitespace-nowrap self-start"
+                    style={{ backgroundColor: theme.accent }}
+                  >
+                    <Database className="w-4 h-4" />
+                    Baixar Script MySQL (.sql)
+                  </button>
+                )}
+              </div>
+
+              {/* Clean Metric Grid */}
+              <div
+                className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-px rounded-xl overflow-hidden border"
+                style={{ borderColor: theme.surfaceBorder, backgroundColor: theme.surfaceBorder }}
+              >
+                <div className="p-5" style={{ backgroundColor: theme.surfaceBg }}>
+                  <div className="text-xs" style={{ color: theme.textMuted }}>Comandas Abertas</div>
+                  <div className="font-mono-num text-3xl font-bold mt-1" style={{ color: theme.accent }}>
+                    {openComandasCount}
+                  </div>
+                </div>
+                <div className="p-5" style={{ backgroundColor: theme.surfaceBg }}>
+                  <div className="text-xs" style={{ color: theme.textMuted }}>Total em Comandas Fechadas</div>
+                  <div className="font-mono-num text-3xl font-bold mt-1" style={{ color: theme.textPrimary }}>
+                    {formatCurrency(totalRevenueClosed)}
+                  </div>
+                </div>
+                <div className="p-5" style={{ backgroundColor: theme.surfaceBg }}>
+                  <div className="text-xs" style={{ color: theme.textMuted }}>Chamados em Aberto</div>
+                  <div className="font-mono-num text-3xl font-bold mt-1" style={{ color: theme.textPrimary }}>
+                    {openTicketsCount}
+                  </div>
+                </div>
+                <div className="p-5" style={{ backgroundColor: theme.surfaceBg }}>
+                  <div className="text-xs" style={{ color: theme.textMuted }}>Armas na Armaria</div>
+                  <div className="font-mono-num text-3xl font-bold mt-1" style={{ color: theme.textPrimary }}>
+                    {activeGunsmithCount}
+                  </div>
+                </div>
+              </div>
+
+              {/* Quick Module Cards */}
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {navItems
+                  .filter((i) => i.id !== 'resumo')
+                  .map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setActiveSection(item.id)}
+                        className="text-left rounded-xl border p-5 transition-colors cursor-pointer hover:opacity-95"
+                        style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder }}
+                      >
+                        <Icon className="w-5 h-5 mb-3" style={{ color: theme.accent }} />
+                        <div className="font-display text-2xl font-bold" style={{ color: theme.textPrimary }}>
+                          {item.label}
+                        </div>
+                        <div className="text-xs mt-1" style={{ color: theme.textMuted }}>
+                          Abrir módulo operacional →
+                        </div>
+                      </button>
+                    );
+                  })}
+              </div>
+
+              {/* Recent Public Contact Messages for Reception / Marketing */}
+              {data.contactMessages.length > 0 && hasRole('recepcao', 'marketing') && (
+                <div
+                  className="rounded-xl border p-5 space-y-3"
+                  style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder }}
+                >
+                  <h3 className="font-display text-xl font-bold">Mensagens Recentes do Fale Conosco</h3>
+                  <div className="divide-y text-xs" style={{ borderColor: theme.surfaceBorder }}>
+                    {data.contactMessages.slice(0, 5).map((m) => (
+                      <div key={m.id} className="py-2.5">
+                        <div className="font-semibold">
+                          {m.nome} ({m.email}) — {m.assunto}
+                        </div>
+                        <div style={{ color: theme.textMuted }}>{m.mensagem}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {safeSection === 'comandas' && (
+            <ComandasModule
+              theme={theme}
+              currentUser={realUser}
+              effectiveRoles={effectiveRoles}
+              users={data.users}
+              comandas={data.comandas}
+              consumptionItems={data.consumptionItems}
+              onRefresh={onRefresh}
+            />
+          )}
+
+          {safeSection === 'filiado' && (
+            <FiliadoSupportModule
+              theme={theme}
+              currentUser={realUser}
+              effectiveRoles={effectiveRoles}
+              users={data.users}
+              results={data.competitionResults}
+              habitualidades={data.habitualidades}
+              tickets={data.supportTickets}
+              documents={data.documents}
+              onRefresh={onRefresh}
+            />
+          )}
+
+          {safeSection === 'armaria' && (
+            <ArmariaModule
+              theme={theme}
+              orders={data.gunsmithOrders}
+              schedules={data.gunsmithSchedules}
+              storeProducts={data.storeProducts}
+              onRefresh={onRefresh}
+            />
+          )}
+
+          {safeSection === 'loja' && (
+            <StoreSalesPanel
+              theme={theme}
+              storeProducts={data.storeProducts}
+              onRefresh={onRefresh}
+            />
+          )}
+
+          {safeSection === 'temas' && (
+            <ThemesMarketingPanel
+              theme={theme}
+              settings={data.settings}
+              onRefresh={onRefresh}
+            />
+          )}
+
+          {safeSection === 'calendario' && (
+            <CalendarCoursesPanel
+              theme={theme}
+              canManageCoursesAndMedia={hasRole('marketing')}
+              calendarEvents={data.calendarEvents}
+              courses={data.courses}
+              courseEnrollments={data.courseEnrollments}
+              mediaItems={data.mediaItems}
+              onRefresh={onRefresh}
+            />
+          )}
+
+          {safeSection === 'usuarios' && (
+            <UsersAccessPanel
+              theme={theme}
+              isAdmin={hasRole('administrador')}
+              users={data.users}
+              onRefresh={onRefresh}
+            />
+          )}
+        </main>
+      </div>
+    </div>
+  );
+}

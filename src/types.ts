@@ -1,0 +1,347 @@
+export type UserRole =
+  | 'administrador'
+  | 'filiado'
+  | 'venda'
+  | 'marketing'
+  | 'recepcao'
+  | 'armeiro'
+  | 'instrutor';
+
+export const ALL_ROLES: { id: UserRole; label: string; description: string }[] = [
+  { id: 'administrador', label: 'Administrador', description: 'Acesso irrestrito a todos os módulos e usuários' },
+  { id: 'filiado', label: 'Filiado', description: 'Resultados, habitualidades, chamados, documentos e histórico' },
+  { id: 'venda', label: 'Venda', description: 'Cadastro de produtos, promoções e pagamentos da Loja Virtual' },
+  { id: 'marketing', label: 'Marketing', description: 'Calendário, cursos, mídias, filiados e temas comemorativos' },
+  { id: 'recepcao', label: 'Recepção', description: 'Calendário, chamados, documentos, filiados e comandas' },
+  { id: 'armeiro', label: 'Armeiro', description: 'Serviços na loja, agendamentos e entrada/saída de armas' },
+  { id: 'instrutor', label: 'Instrutor', description: 'Gestão de comandas abertas, lançamentos e itens de consumo' },
+];
+
+export type SiteThemeId =
+  | 'padrao'
+  | 'tons-de-preto'
+  | 'natal'
+  | 'dia-das-maes'
+  | 'aniversario'
+  | 'halloween'
+  | 'pascoa'
+  | 'dia-dos-pais'
+  | 'independencia'
+  | 'outubro-rosa'
+  | 'novembro-azul';
+
+export interface SiteSettings {
+  activeTheme: SiteThemeId;
+  announcementText: string;
+  clubPhone: string;
+  clubWhatsapp: string;
+  clubEmail: string;
+  clubAddress: string;
+  wolfInteractiveEnabled: boolean;
+  updatedAt: string;
+}
+
+export interface UserPublic {
+  id: string;
+  nome: string;
+  email: string;
+  cpf: string;
+  telefone: string;
+  numeroFiliacao?: string;
+  crNumero?: string;
+  crValidade?: string;
+  roles: UserRole[];
+  ativo: boolean;
+  createdAt: string;
+}
+
+export interface Instructor {
+  id: string;
+  nome: string;
+  especialidade: string;
+  registro: string;
+  descricao: string;
+  curriculo: string[];
+  fotoUrl: string;
+}
+
+export interface Course {
+  id: string;
+  titulo: string;
+  categoria: string;
+  data: string;
+  horario: string;
+  cargaHoraria: string;
+  instrutorNome: string;
+  valorSocio: number;
+  valorNaoSocio: number;
+  vagasTotais: number;
+  vagasOcupadas: number;
+  descricao: string;
+  imagemUrl: string;
+  status: 'aberto' | 'encerrado' | 'em-breve';
+}
+
+export interface CourseEnrollment {
+  id: string;
+  courseId: string;
+  courseTitle: string;
+  nome: string;
+  cpf: string;
+  email: string;
+  telefone: string;
+  ehSocio: boolean;
+  numeroFiliacao?: string;
+  createdAt: string;
+}
+
+export type CalendarCategory =
+  | 'funcionamento'
+  | 'prova'
+  | 'competicao'
+  | 'etapa'
+  | 'curso'
+  | 'feriado';
+
+export interface CalendarEvent {
+  id: string;
+  titulo: string;
+  categoria: CalendarCategory;
+  data: string; // YYYY-MM-DD
+  horarioInicio: string;
+  horarioFim: string;
+  local: string;
+  descricao: string;
+  createdBy: string;
+}
+
+export type StoreCategory =
+  | 'Armas'
+  | 'Munições'
+  | 'Equipamentos'
+  | 'Vestuário'
+  | 'Cutelaria'
+  | 'Para armas'
+  | 'Serviços de Armaria';
+
+export const STORE_CATEGORIES: StoreCategory[] = [
+  'Armas',
+  'Munições',
+  'Equipamentos',
+  'Vestuário',
+  'Cutelaria',
+  'Para armas',
+  'Serviços de Armaria',
+];
+
+export interface StoreProduct {
+  id: string;
+  nome: string;
+  categoria: StoreCategory;
+  descricao: string;
+  preco: number;
+  precoPromocional?: number;
+  fotoUrl: string;
+  formasPagamento: string[];
+  estoque: number;
+  destaque?: boolean;
+  calibreOuEspecificacao?: string;
+  criadoPorRole: 'venda' | 'armeiro' | 'administrador';
+  createdAt: string;
+}
+
+export interface MediaItem {
+  id: string;
+  titulo: string;
+  tipo: 'foto' | 'video';
+  categoria: 'evento' | 'armaria' | 'estande' | 'competicao';
+  url: string;
+  thumbnailUrl?: string;
+  data: string;
+  descricao: string;
+}
+
+export interface GunsmithSchedule {
+  id: string;
+  nomeCliente: string;
+  cpf: string;
+  telefone: string;
+  email: string;
+  modeloArma: string;
+  calibre: string;
+  tipoSolicitacao: 'orcamento' | 'agendamento-envio';
+  servicoDesejado: string;
+  dataPreferencial: string;
+  observacoes: string;
+  status: 'pendente' | 'orcado' | 'agendado' | 'concluido';
+  valorEstimado?: number;
+  createdAt: string;
+}
+
+export type GunsmithOrderStatus =
+  | 'Entrada'
+  | 'Em Bancada'
+  | 'Aguardando Peça'
+  | 'Pronta para Retirada'
+  | 'Entregue';
+
+export interface GunsmithMovement {
+  dataHora: string;
+  status: GunsmithOrderStatus;
+  observacao: string;
+  responsavel: string;
+}
+
+export interface GunsmithOrder {
+  id: string;
+  dataEntrada: string;
+  horaEntrada: string;
+  cpf: string;
+  nomeProprietario: string;
+  acessoriosInseridos: string;
+  carregadores: string;
+  craf: string;
+  sigma: string;
+  sinarm: string;
+  guia: string;
+  porte: string;
+  servicos: string;
+  valorServico: number;
+  descricaoServico: string;
+  dataEntrega: string;
+  status: GunsmithOrderStatus;
+  movimentacoes: GunsmithMovement[];
+  createdAt: string;
+}
+
+export interface ConsumptionItem {
+  id: string;
+  nome: string;
+  valorSocio: number;
+  valorVisitante: number;
+  valorConvidado: number;
+  estoque: number;
+  consumivel: boolean; // true = material de consumo, false = não consumível
+  categoria: string;
+  createdBy: string;
+}
+
+export type ComandaClientType = 'filiado' | 'visitante' | 'convidado';
+
+export interface ComandaLineItem {
+  id: string;
+  consumptionItemId: string;
+  nomeProduto: string;
+  quantidade: number;
+  valorUnitario: number;
+  subtotal: number;
+  consumivel: boolean;
+  addedByUserId: string;
+  addedByName: string;
+  addedAt: string;
+}
+
+export interface Comanda {
+  id: string;
+  numero: string;
+  clientType: ComandaClientType;
+  filiadoId?: string;
+  clienteNome: string;
+  clienteCpf: string;
+  clienteTelefone?: string;
+  clienteDocumento?: string;
+  numeroFiliacao?: string;
+  linkedFiliadoId?: string;
+  linkedFiliadoNome?: string;
+  openedAt: string;
+  openedByUserId: string;
+  openedByName: string;
+  status: 'aberta' | 'em-atendimento' | 'fechada';
+  assignedInstructorId?: string;
+  assignedInstructorName?: string;
+  assignedAt?: string;
+  closedAt?: string;
+  closedByUserId?: string;
+  closedByName?: string;
+  formaPagamento?: string;
+  items: ComandaLineItem[];
+  total: number;
+}
+
+export interface CompetitionResult {
+  id: string;
+  filiadoId: string;
+  filiadoNome: string;
+  campeonato: string;
+  etapa: string;
+  modalidade: string;
+  calibre: string;
+  pontuacao: number;
+  colocacao: string;
+  data: string;
+}
+
+export interface Habitualidade {
+  id: string;
+  filiadoId: string;
+  filiadoNome: string;
+  data: string;
+  estande: string;
+  calibre: string;
+  armaUtilizada: string;
+  quantidadeDisparos: number;
+  instrutorResponsavel: string;
+  protocolo: string;
+}
+
+export interface SupportTicketMessage {
+  id: string;
+  senderId: string;
+  senderName: string;
+  senderRole: string;
+  texto: string;
+  createdAt: string;
+}
+
+export interface SupportTicket {
+  id: string;
+  filiadoId: string;
+  filiadoNome: string;
+  assunto: string;
+  categoria: 'Documentação' | 'Financeiro' | 'Habitualidade' | 'Provas' | 'Outros';
+  status: 'aberto' | 'em-atendimento' | 'resolvido';
+  mensagens: SupportTicketMessage[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MemberDocument {
+  id: string;
+  filiadoId: string;
+  filiadoNome: string;
+  titulo: string;
+  tipo: 'CR' | 'CRAF' | 'Habitualidade' | 'Declaração de Filiação' | 'Guia de Tráfego' | 'Outro';
+  direcao: 'enviado-pelo-filiado' | 'enviado-pelo-clube';
+  nomeArquivo: string;
+  conteudoTexto: string;
+  status: 'pendente' | 'aprovado' | 'disponivel';
+  enviadoPorNome: string;
+  createdAt: string;
+}
+
+export interface ContactMessage {
+  id: string;
+  nome: string;
+  email: string;
+  telefone: string;
+  assunto: string;
+  mensagem: string;
+  createdAt: string;
+}
+
+export interface NewsletterSubscriber {
+  id: string;
+  nome: string;
+  email: string;
+  createdAt: string;
+}
