@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Lock, ShieldCheck, X } from 'lucide-react';
-import { apiRequest, setAuthToken } from '../api';
+import { apiRequest, formatCpf, setAuthToken } from '../api';
 import type { ThemeConfig } from '../themes';
 import type { UserPublic } from '../types';
 
@@ -10,14 +10,6 @@ interface AuthModalProps {
   theme: ThemeConfig;
   onClose: () => void;
   onAuthenticated: (user: UserPublic) => void;
-}
-
-function formatCpfInput(value: string): string {
-  const digits = value.replace(/\D/g, '').slice(0, 11);
-  if (digits.length <= 3) return digits;
-  if (digits.length <= 6) return `${digits.slice(0, 3)}.${digits.slice(3)}`;
-  if (digits.length <= 9) return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6)}`;
-  return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6, 9)}-${digits.slice(9)}`;
 }
 
 export function AuthModal({
@@ -193,8 +185,8 @@ export function AuthModal({
                 required
                 maxLength={14}
                 value={adminCpf}
-                onChange={(e) => setAdminCpf(formatCpfInput(e.target.value))}
-                placeholder="000.000.000-00"
+                onChange={(e) => setAdminCpf(formatCpf(e.target.value))}
+                placeholder="xxx.xxx.xxx-xx"
                 className="w-full px-3 py-2 text-sm font-mono rounded-lg border bg-transparent"
                 style={{ borderColor: theme.surfaceBorder }}
               />
@@ -258,8 +250,8 @@ export function AuthModal({
                 required
                 maxLength={14}
                 value={cpf}
-                onChange={(e) => setCpf(formatCpfInput(e.target.value))}
-                placeholder="000.000.000-00"
+                onChange={(e) => setCpf(formatCpf(e.target.value))}
+                placeholder="xxx.xxx.xxx-xx"
                 autoComplete="username"
                 className="w-full px-3 py-2 text-sm font-mono rounded-lg border bg-transparent"
                 style={{ borderColor: theme.surfaceBorder }}

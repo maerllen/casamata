@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Award, Download, FileText, MessageSquare, Send, Target, Upload } from 'lucide-react';
+import { Award, Download, FileText, MessageSquare, Send, Target, Trash2, Upload } from 'lucide-react';
 import { apiRequest, formatDateBR } from '../api';
 import type { ThemeConfig } from '../themes';
 import type {
@@ -41,6 +41,14 @@ export function FiliadoSupportModule({
 
   const [tab, setTab] = useState<'resultados' | 'habitualidades' | 'chamados' | 'documentos'>('resultados');
   const [msg, setMsg] = useState<string | null>(null);
+  const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
+
+  const handleAdminDelete = async (endpoint: string, successText: string) => {
+    await apiRequest(endpoint, { method: 'DELETE' });
+    setConfirmDeleteKey(null);
+    await onRefresh();
+    setMsg(successText);
+  };
 
   const filiados = users.filter((u) => u.roles.includes('filiado'));
 
@@ -246,6 +254,7 @@ export function FiliadoSupportModule({
                   <th className="p-3">Modalidade</th>
                   <th className="p-3 text-right">Pontuação</th>
                   <th className="p-3 text-right">Colocação</th>
+                  {isAdmin && <th className="p-3 text-right"></th>}
                 </tr>
               </thead>
               <tbody className="divide-y" style={{ borderColor: theme.surfaceBorder }}>
@@ -260,6 +269,38 @@ export function FiliadoSupportModule({
                     <td className="p-3">{r.modalidade} · {r.calibre}</td>
                     <td className="p-3 text-right font-mono-num font-bold">{r.pontuacao} pts</td>
                     <td className="p-3 text-right font-semibold" style={{ color: theme.accent }}>{r.colocacao}</td>
+                    {isAdmin && (
+                      <td className="p-3 text-right">
+                        {confirmDeleteKey === `res-${r.id}` ? (
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => handleAdminDelete(`/api/results/${r.id}`, 'Resultado excluído.')}
+                              className="px-2 py-0.5 rounded text-[11px] font-semibold bg-red-600 text-white cursor-pointer"
+                            >
+                              Confirmar
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteKey(null)}
+                              className="px-2 py-0.5 rounded text-[11px] border cursor-pointer"
+                              style={{ borderColor: theme.surfaceBorder }}
+                            >
+                              Cancelar
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteKey(`res-${r.id}`)}
+                            aria-label="Excluir resultado"
+                            className="p-1 text-red-500 hover:bg-red-500/10 rounded cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -350,6 +391,7 @@ export function FiliadoSupportModule({
                   <th className="p-3">Arma / Calibre</th>
                   <th className="p-3 text-right">Disparos</th>
                   <th className="p-3">Instrutor Validador</th>
+                  {isAdmin && <th className="p-3 text-right"></th>}
                 </tr>
               </thead>
               <tbody className="divide-y" style={{ borderColor: theme.surfaceBorder }}>
@@ -361,6 +403,38 @@ export function FiliadoSupportModule({
                     <td className="p-3">{h.armaUtilizada} · {h.calibre}</td>
                     <td className="p-3 text-right font-mono-num font-bold">{h.quantidadeDisparos}</td>
                     <td className="p-3">{h.instrutorResponsavel}</td>
+                    {isAdmin && (
+                      <td className="p-3 text-right">
+                        {confirmDeleteKey === `hab-${h.id}` ? (
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => handleAdminDelete(`/api/habitualidades/${h.id}`, 'Habitualidade excluída.')}
+                              className="px-2 py-0.5 rounded text-[11px] font-semibold bg-red-600 text-white cursor-pointer"
+                            >
+                              Confirmar
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteKey(null)}
+                              className="px-2 py-0.5 rounded text-[11px] border cursor-pointer"
+                              style={{ borderColor: theme.surfaceBorder }}
+                            >
+                              Cancelar
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteKey(`hab-${h.id}`)}
+                            aria-label="Excluir habitualidade"
+                            className="p-1 text-red-500 hover:bg-red-500/10 rounded cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -437,22 +511,54 @@ export function FiliadoSupportModule({
                     <h4 className="font-semibold text-base">{tkt.assunto}</h4>
                     <div className="text-xs" style={{ color: theme.textMuted }}>Filiado: {tkt.filiadoNome}</div>
                   </div>
-                  {isRecepcao && (
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await apiRequest(`/api/tickets/${tkt.id}/reply`, {
-                          method: 'POST',
-                          body: { texto: 'Chamado marcado como resolvido pela Recepção.', status: 'resolvido' },
-                        });
-                        await onRefresh();
-                      }}
-                      className="px-3 py-1 rounded text-xs font-semibold border cursor-pointer"
-                      style={{ borderColor: theme.surfaceBorder }}
-                    >
-                      Marcar Resolvido
-                    </button>
-                  )}
+                  <div className="flex items-center gap-2">
+                    {isRecepcao && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await apiRequest(`/api/tickets/${tkt.id}/reply`, {
+                            method: 'POST',
+                            body: { texto: 'Chamado marcado como resolvido pela Recepção.', status: 'resolvido' },
+                          });
+                          await onRefresh();
+                        }}
+                        className="px-3 py-1 rounded text-xs font-semibold border cursor-pointer"
+                        style={{ borderColor: theme.surfaceBorder }}
+                      >
+                        Marcar Resolvido
+                      </button>
+                    )}
+                    {isAdmin && (
+                      confirmDeleteKey === `tkt-${tkt.id}` ? (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleAdminDelete(`/api/tickets/${tkt.id}`, 'Chamado excluído.')}
+                            className="px-2 py-1 rounded text-[11px] font-semibold bg-red-600 text-white cursor-pointer"
+                          >
+                            Confirmar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteKey(null)}
+                            className="px-2 py-1 rounded text-[11px] border cursor-pointer"
+                            style={{ borderColor: theme.surfaceBorder }}
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteKey(`tkt-${tkt.id}`)}
+                          aria-label="Excluir chamado"
+                          className="p-1.5 text-red-500 hover:bg-red-500/10 rounded cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )
+                    )}
+                  </div>
                 </div>
 
                 <div className="space-y-2">
@@ -629,6 +735,36 @@ export function FiliadoSupportModule({
                     <Download className="w-3.5 h-3.5" />
                     Baixar
                   </button>
+                  {isAdmin && (
+                    confirmDeleteKey === `doc-${d.id}` ? (
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleAdminDelete(`/api/documents/${d.id}`, 'Documento excluído.')}
+                          className="px-2 py-1 rounded text-[11px] font-semibold bg-red-600 text-white cursor-pointer"
+                        >
+                          Confirmar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteKey(null)}
+                          className="px-2 py-1 rounded text-[11px] border cursor-pointer"
+                          style={{ borderColor: theme.surfaceBorder }}
+                        >
+                          Cancelar
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteKey(`doc-${d.id}`)}
+                        aria-label="Excluir documento"
+                        className="p-1.5 text-red-500 hover:bg-red-500/10 rounded cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )
+                  )}
                 </div>
               </div>
             ))}

@@ -17,7 +17,7 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import { apiRequest, formatCurrency, formatDateBR } from '../api';
+import { apiRequest, formatCpf, formatCurrency, formatDateBR, formatPhone } from '../api';
 import type { ThemeConfig } from '../themes';
 import {
   STORE_CATEGORIES,
@@ -647,10 +647,12 @@ export function CoursesPage({ theme, courses, onRefreshPublic }: SharedPublicPro
                   <label className="block text-xs font-semibold mb-1">CPF *</label>
                   <input
                     required
+                    inputMode="numeric"
+                    maxLength={14}
                     value={cpf}
-                    onChange={(e) => setCpf(e.target.value)}
-                    placeholder="000.000.000-00"
-                    className="w-full px-3 py-2 text-sm rounded-lg border bg-transparent"
+                    onChange={(e) => setCpf(formatCpf(e.target.value))}
+                    placeholder="xxx.xxx.xxx-xx"
+                    className="w-full px-3 py-2 text-sm rounded-lg border bg-transparent font-mono-num"
                     style={{ borderColor: theme.surfaceBorder }}
                   />
                 </div>
@@ -670,11 +672,14 @@ export function CoursesPage({ theme, courses, onRefreshPublic }: SharedPublicPro
                 <div>
                   <label className="block text-xs font-semibold mb-1">WhatsApp / Telefone *</label>
                   <input
+                    type="tel"
+                    inputMode="tel"
+                    maxLength={16}
                     required
                     value={telefone}
-                    onChange={(e) => setTelefone(e.target.value)}
-                    placeholder="(31) 99999-9999"
-                    className="w-full px-3 py-2 text-sm rounded-lg border bg-transparent"
+                    onChange={(e) => setTelefone(formatPhone(e.target.value))}
+                    placeholder="(XX) X XXXX-XXXX"
+                    className="w-full px-3 py-2 text-sm rounded-lg border bg-transparent font-mono-num"
                     style={{ borderColor: theme.surfaceBorder }}
                   />
                 </div>
@@ -1099,10 +1104,12 @@ export function ArmariaPage({ theme, storeProducts, mediaItems }: SharedPublicPr
                   <label className="block text-xs font-semibold mb-1">CPF *</label>
                   <input
                     required
+                    inputMode="numeric"
+                    maxLength={14}
                     value={form.cpf}
-                    onChange={(e) => setForm({ ...form, cpf: e.target.value })}
-                    placeholder="000.000.000-00"
-                    className="w-full px-3 py-2 text-sm rounded-lg border bg-transparent"
+                    onChange={(e) => setForm({ ...form, cpf: formatCpf(e.target.value) })}
+                    placeholder="xxx.xxx.xxx-xx"
+                    className="w-full px-3 py-2 text-sm rounded-lg border bg-transparent font-mono-num"
                     style={{ borderColor: theme.surfaceBorder }}
                   />
                 </div>
@@ -1112,10 +1119,14 @@ export function ArmariaPage({ theme, storeProducts, mediaItems }: SharedPublicPr
                 <div>
                   <label className="block text-xs font-semibold mb-1">Telefone / WhatsApp *</label>
                   <input
+                    type="tel"
+                    inputMode="tel"
+                    maxLength={16}
                     required
                     value={form.telefone}
-                    onChange={(e) => setForm({ ...form, telefone: e.target.value })}
-                    className="w-full px-3 py-2 text-sm rounded-lg border bg-transparent"
+                    onChange={(e) => setForm({ ...form, telefone: formatPhone(e.target.value) })}
+                    placeholder="(XX) X XXXX-XXXX"
+                    className="w-full px-3 py-2 text-sm rounded-lg border bg-transparent font-mono-num"
                     style={{ borderColor: theme.surfaceBorder }}
                   />
                 </div>
@@ -1655,9 +1666,13 @@ export function ContactPage({ theme, settings }: SharedPublicProps) {
               <div>
                 <label className="block text-xs font-semibold mb-1">Telefone / WhatsApp</label>
                 <input
+                  type="tel"
+                  inputMode="tel"
+                  maxLength={16}
                   value={form.telefone}
-                  onChange={(e) => setForm({ ...form, telefone: e.target.value })}
-                  className="w-full px-3.5 py-2.5 text-sm rounded-lg border bg-transparent"
+                  onChange={(e) => setForm({ ...form, telefone: formatPhone(e.target.value) })}
+                  placeholder="(XX) X XXXX-XXXX"
+                  className="w-full px-3.5 py-2.5 text-sm rounded-lg border bg-transparent font-mono-num"
                   style={{ borderColor: theme.surfaceBorder }}
                 />
               </div>

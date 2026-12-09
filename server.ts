@@ -148,6 +148,21 @@ function cleanNumber(val: unknown, min = 0, max = 10_000_000): number {
   return Math.max(min, Math.min(max, n));
 }
 
+function formatCpfServer(val: unknown): string {
+  const digits = cleanStr(val, 32).replace(/\D/g, '').slice(0, 11);
+  if (digits.length !== 11) return '';
+  return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6, 9)}-${digits.slice(9)}`;
+}
+
+function formatPhoneServer(val: unknown): string {
+  const d = cleanStr(val, 32).replace(/\D/g, '').slice(0, 11);
+  if (d.length === 0) return '';
+  if (d.length <= 2) return `(${d}`;
+  if (d.length <= 3) return `(${d.slice(0, 2)}) ${d.slice(2)}`;
+  if (d.length <= 7) return `(${d.slice(0, 2)}) ${d.slice(2, 3)} ${d.slice(3)}`;
+  return `(${d.slice(0, 2)}) ${d.slice(2, 3)} ${d.slice(3, 7)}-${d.slice(7, 11)}`;
+}
+
 const VALID_ROLES: UserRole[] = [
   'administrador',
   'filiado',
@@ -553,16 +568,16 @@ app.post('/api/users', requireAuth, requireRoles('recepcao', 'marketing'), (req:
 
   const nome = cleanStr(req.body?.nome, 120);
   const email = cleanStr(req.body?.email, 120).toLowerCase();
-  const cpf = cleanStr(req.body?.cpf, 24);
-  const telefone = cleanStr(req.body?.telefone, 32);
+  const formattedCpf = formatCpfServer(req.body?.cpf);
+  const formattedPhone = formatPhoneServer(req.body?.telefone);
   const numeroFiliacao = cleanStr(req.body?.numeroFiliacao, 40);
   const crNumero = cleanStr(req.body?.crNumero, 40);
   const crValidade = cleanStr(req.body?.crValidade, 20);
   const password = typeof req.body?.password === 'string' ? req.body.password : '';
 
-  const cpfDigits = cpf.replace(/\D/g, '');
+  const cpfDigits = formattedCpf.replace(/\D/g, '');
   if (!nome || !email || !email.includes('@') || cpfDigits.length !== 11) {
-    res.status(400).json({ error: 'Nome, e-mail válido e CPF (11 dígitos) são obrigatórios.' });
+    res.status(400).json({ error: 'Nome, e-mail válido e CPF (xxx.xxx.xxx-xx) são obrigatórios.' });
     return;
   }
   if (password.length < 6) {
@@ -591,8 +606,8 @@ app.post('/api/users', requireAuth, requireRoles('recepcao', 'marketing'), (req:
     id: `usr-${crypto.randomUUID().slice(0, 8)}`,
     nome,
     email,
-    cpf,
-    telefone,
+    cpf: formattedCpf,
+    telefone: formattedPhone,
     numeroFiliacao: numeroFiliacao || (roles.includes('filiado') ? `CM-${nextNum}` : undefined),
     crNumero: crNumero || undefined,
     crValidade: crValidade || undefined,
@@ -615,8 +630,20 @@ app.patch('/api/users/:id', requireAuth, requireRoles('administrador'), (req: Au
     return;
   }
   if (typeof req.body?.nome === 'string' && req.body.nome.trim()) target.nome = cleanStr(req.body.nome, 120);
-  if (typeof req.body?.telefone === 'string') target.telefone = cleanStr(req.body.telefone, 32);
-  if (typeof req.body?.cpf === 'string' && req.body.cpf.trim()) target.cpf = cleanStr(req.body.cpf, 24);
+  if (typeof req.body?.telefone === 'string') target.telefone = formatPhoneServer(req.body.telefone);
+  if (typeof req.body?.cpf === 'string' && req.body.cpf.trim()) {
+    const nextCpf = formatCpfServer(req.body.cpf);
+    if (!nextCpf) {
+      res.status(400).json({ error: 'CPF inválido. Use o formato xxx.xxx.xxx-xx.' });
+      return;
+    }
+    const nextDigits = nextCpf.replace(/\D/g, '');
+    if (db.users.some((u) => u.id !== target.id && u.cpf.replace(/\D/g, '') === nextDigits)) {
+      res.status(409).json({ error: 'Já existe outro usuário cadastrado com este CPF.' });
+      return;
+    }
+    target.cpf = nextCpf;
+  }
   if (typeof req.body?.numeroFiliacao === 'string') target.numeroFiliacao = cleanStr(req.body.numeroFiliacao, 40) || undefined;
   if (typeof req.body?.crNumero === 'string') target.crNumero = cleanStr(req.body.crNumero, 40) || undefined;
   if (typeof req.body?.crValidade === 'string') target.crValidade = cleanStr(req.body.crValidade, 20) || undefined;
@@ -645,6 +672,22 @@ app.patch('/api/users/:id', requireAuth, requireRoles('administrador'), (req: Au
 
   saveDb(db);
   res.json({ user: toPublicUser(target) });
+});
+
+app.delete('/api/users/:id', requireAuth, requireRoles('administrador'), (req: AuthedRequest, res) => {
+  const db = loadDb();
+  const target = db.users.find((u) => u.id === req.params.id);
+  if (!target) {
+    res.status(404).json({ error: 'Usuário não encontrado.' });
+    return;
+  }
+  if (target.id === req.authUser!.id) {
+    res.status(400).json({ error: 'Você não pode excluir sua própria conta de administrador conectada.' });
+    return;
+  }
+  db.users = db.users.filter((u) => u.id !== target.id);
+  saveDb(db);
+  res.json({ ok: true });
 });
 
 // =========================================================================
@@ -1469,6 +1512,98 @@ app.patch('/api/documents/:id/status', requireAuth, requireRoles('recepcao'), (r
   }
   saveDb(db);
   res.json({ document: doc });
+});
+
+// =========================================================================
+// ADMIN — GLOBAL DELETE PERMISSIONS FOR EVERY SYSTEM RECORD
+// =========================================================================
+
+app.delete('/api/comandas/:id', requireAuth, requireRoles('administrador'), (req, res) => {
+  const db = loadDb();
+  db.comandas = db.comandas.filter((c) => c.id !== req.params.id);
+  saveDb(db);
+  res.json({ ok: true });
+});
+
+app.delete('/api/comandas/:comandaId/items/:itemId', requireAuth, requireRoles('administrador'), (req, res) => {
+  const db = loadDb();
+  const comanda = db.comandas.find((c) => c.id === req.params.comandaId);
+  if (!comanda) {
+    res.status(404).json({ error: 'Comanda não encontrada.' });
+    return;
+  }
+  comanda.items = comanda.items.filter((l) => l.id !== req.params.itemId);
+  comanda.total = Number(comanda.items.reduce((acc, l) => acc + l.subtotal, 0).toFixed(2));
+  saveDb(db);
+  res.json({ comanda });
+});
+
+app.delete('/api/armaria/orders/:id', requireAuth, requireRoles('administrador'), (req, res) => {
+  const db = loadDb();
+  db.gunsmithOrders = db.gunsmithOrders.filter((o) => o.id !== req.params.id);
+  saveDb(db);
+  res.json({ ok: true });
+});
+
+app.delete('/api/armaria/schedules/:id', requireAuth, requireRoles('administrador'), (req, res) => {
+  const db = loadDb();
+  db.gunsmithSchedules = db.gunsmithSchedules.filter((s) => s.id !== req.params.id);
+  saveDb(db);
+  res.json({ ok: true });
+});
+
+app.delete('/api/results/:id', requireAuth, requireRoles('administrador'), (req, res) => {
+  const db = loadDb();
+  db.competitionResults = db.competitionResults.filter((r) => r.id !== req.params.id);
+  saveDb(db);
+  res.json({ ok: true });
+});
+
+app.delete('/api/habitualidades/:id', requireAuth, requireRoles('administrador'), (req, res) => {
+  const db = loadDb();
+  db.habitualidades = db.habitualidades.filter((h) => h.id !== req.params.id);
+  saveDb(db);
+  res.json({ ok: true });
+});
+
+app.delete('/api/tickets/:id', requireAuth, requireRoles('administrador'), (req, res) => {
+  const db = loadDb();
+  db.supportTickets = db.supportTickets.filter((t) => t.id !== req.params.id);
+  saveDb(db);
+  res.json({ ok: true });
+});
+
+app.delete('/api/documents/:id', requireAuth, requireRoles('administrador'), (req, res) => {
+  const db = loadDb();
+  db.documents = db.documents.filter((d) => d.id !== req.params.id);
+  saveDb(db);
+  res.json({ ok: true });
+});
+
+app.delete('/api/course-enrollments/:id', requireAuth, requireRoles('administrador'), (req, res) => {
+  const db = loadDb();
+  const enr = db.courseEnrollments.find((e) => e.id === req.params.id);
+  if (enr) {
+    const course = db.courses.find((c) => c.id === enr.courseId);
+    if (course && course.vagasOcupadas > 0) course.vagasOcupadas -= 1;
+  }
+  db.courseEnrollments = db.courseEnrollments.filter((e) => e.id !== req.params.id);
+  saveDb(db);
+  res.json({ ok: true });
+});
+
+app.delete('/api/contact-messages/:id', requireAuth, requireRoles('administrador'), (req, res) => {
+  const db = loadDb();
+  db.contactMessages = db.contactMessages.filter((m) => m.id !== req.params.id);
+  saveDb(db);
+  res.json({ ok: true });
+});
+
+app.delete('/api/instructors/:id', requireAuth, requireRoles('administrador'), (req, res) => {
+  const db = loadDb();
+  db.instructors = db.instructors.filter((i) => i.id !== req.params.id);
+  saveDb(db);
+  res.json({ ok: true });
 });
 
 // =========================================================================

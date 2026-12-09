@@ -10,6 +10,7 @@ import {
   LogOut,
   Palette,
   ShoppingBag,
+  Trash2,
   Users,
   Wrench,
 } from 'lucide-react';
@@ -98,6 +99,7 @@ export function AdminPortal({
 
   // Optional view-filter for Administrators so they can inspect each role's exact workspace
   const [simulatedRole, setSimulatedRole] = useState<UserRole | 'all'>('all');
+  const [confirmDeleteContactId, setConfirmDeleteContactId] = useState<string | null>(null);
 
   const effectiveRoles: UserRole[] = useMemo(() => {
     if (isRealAdmin && simulatedRole !== 'all') {
@@ -394,12 +396,48 @@ export function AdminPortal({
                 >
                   <h3 className="font-display text-xl font-bold">Mensagens Recentes do Fale Conosco</h3>
                   <div className="divide-y text-xs" style={{ borderColor: theme.surfaceBorder }}>
-                    {data.contactMessages.slice(0, 5).map((m) => (
-                      <div key={m.id} className="py-2.5">
-                        <div className="font-semibold">
-                          {m.nome} ({m.email}) — {m.assunto}
+                    {data.contactMessages.slice(0, 10).map((m) => (
+                      <div key={m.id} className="py-2.5 flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="font-semibold">
+                            {m.nome} ({m.email}) — {m.assunto}
+                          </div>
+                          <div style={{ color: theme.textMuted }}>{m.mensagem}</div>
                         </div>
-                        <div style={{ color: theme.textMuted }}>{m.mensagem}</div>
+                        {hasRole('administrador') && (
+                          confirmDeleteContactId === m.id ? (
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  await apiRequest(`/api/contact-messages/${m.id}`, { method: 'DELETE' });
+                                  setConfirmDeleteContactId(null);
+                                  await onRefresh();
+                                }}
+                                className="px-2 py-1 rounded text-[11px] font-semibold bg-red-600 text-white cursor-pointer"
+                              >
+                                Confirmar
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteContactId(null)}
+                                className="px-2 py-1 rounded text-[11px] border cursor-pointer"
+                                style={{ borderColor: theme.surfaceBorder }}
+                              >
+                                Cancelar
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteContactId(m.id)}
+                              aria-label="Excluir mensagem"
+                              className="p-1.5 text-red-500 hover:bg-red-500/10 rounded cursor-pointer shrink-0"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )
+                        )}
                       </div>
                     ))}
                   </div>
@@ -437,6 +475,7 @@ export function AdminPortal({
           {safeSection === 'armaria' && (
             <ArmariaModule
               theme={theme}
+              isAdmin={hasRole('administrador')}
               orders={data.gunsmithOrders}
               schedules={data.gunsmithSchedules}
               storeProducts={data.storeProducts}
@@ -463,10 +502,12 @@ export function AdminPortal({
           {safeSection === 'calendario' && (
             <CalendarCoursesPanel
               theme={theme}
+              isAdmin={hasRole('administrador')}
               canManageCoursesAndMedia={hasRole('marketing')}
               calendarEvents={data.calendarEvents}
               courses={data.courses}
               courseEnrollments={data.courseEnrollments}
+              instructors={data.instructors}
               mediaItems={data.mediaItems}
               onRefresh={onRefresh}
             />
@@ -476,6 +517,7 @@ export function AdminPortal({
             <UsersAccessPanel
               theme={theme}
               isAdmin={hasRole('administrador')}
+              currentUserId={realUser.id}
               users={data.users}
               onRefresh={onRefresh}
             />

@@ -1145,6 +1145,23 @@ export async function handleStaticFallbackRequest<T>(
   if (method === 'POST' && path === '/api/users') {
     const actor = getAuthedUser(db);
     const password = String(body.password || '');
+    const cpfDigits = String(body.cpf || '').replace(/\D/g, '').slice(0, 11);
+    if (cpfDigits.length !== 11) throw new Error('Informe um CPF válido (xxx.xxx.xxx-xx).');
+    const formattedCpf = `${cpfDigits.slice(0, 3)}.${cpfDigits.slice(3, 6)}.${cpfDigits.slice(6, 9)}-${cpfDigits.slice(9)}`;
+    if (db.users.some((u) => u.cpf.replace(/\D/g, '') === cpfDigits)) {
+      throw new Error('Já existe um usuário cadastrado com este CPF.');
+    }
+    const phoneDigits = String(body.telefone || '').replace(/\D/g, '').slice(0, 11);
+    const formattedPhone =
+      phoneDigits.length === 0
+        ? ''
+        : phoneDigits.length <= 2
+          ? `(${phoneDigits}`
+          : phoneDigits.length <= 3
+            ? `(${phoneDigits.slice(0, 2)}) ${phoneDigits.slice(2)}`
+            : phoneDigits.length <= 7
+              ? `(${phoneDigits.slice(0, 2)}) ${phoneDigits.slice(2, 3)} ${phoneDigits.slice(3)}`
+              : `(${phoneDigits.slice(0, 2)}) ${phoneDigits.slice(2, 3)} ${phoneDigits.slice(3, 7)}-${phoneDigits.slice(7, 11)}`;
     const hash = await hashLocalPassword(password);
     const roles: UserRole[] =
       actor.roles.includes('administrador') && Array.isArray(body.roles) && body.roles.length > 0
@@ -1154,8 +1171,8 @@ export async function handleStaticFallbackRequest<T>(
       id: makeId('usr'),
       nome: String(body.nome || '').trim(),
       email: String(body.email || '').trim().toLowerCase(),
-      cpf: String(body.cpf || '').trim(),
-      telefone: String(body.telefone || '').trim(),
+      cpf: formattedCpf,
+      telefone: formattedPhone,
       numeroFiliacao: String(body.numeroFiliacao || '').trim() || `CM-${db.users.length + 1090}`,
       crNumero: String(body.crNumero || '').trim() || undefined,
       crValidade: String(body.crValidade || '').trim() || undefined,
@@ -1175,7 +1192,24 @@ export async function handleStaticFallbackRequest<T>(
     const target = db.users.find((u) => u.id === id);
     if (!target) throw new Error('Usuário não encontrado.');
     if (typeof body.nome === 'string' && body.nome.trim()) target.nome = body.nome.trim();
-    if (typeof body.telefone === 'string') target.telefone = body.telefone.trim();
+    if (typeof body.cpf === 'string' && body.cpf.trim()) {
+      const digits = body.cpf.replace(/\D/g, '').slice(0, 11);
+      if (digits.length !== 11) throw new Error('CPF inválido. Use xxx.xxx.xxx-xx.');
+      target.cpf = `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6, 9)}-${digits.slice(9)}`;
+    }
+    if (typeof body.telefone === 'string') {
+      const d = body.telefone.replace(/\D/g, '').slice(0, 11);
+      target.telefone =
+        d.length === 0
+          ? ''
+          : d.length <= 2
+            ? `(${d}`
+            : d.length <= 3
+              ? `(${d.slice(0, 2)}) ${d.slice(2)}`
+              : d.length <= 7
+                ? `(${d.slice(0, 2)}) ${d.slice(2, 3)} ${d.slice(3)}`
+                : `(${d.slice(0, 2)}) ${d.slice(2, 3)} ${d.slice(3, 7)}-${d.slice(7, 11)}`;
+    }
     if (typeof body.ativo === 'boolean') target.ativo = body.ativo;
     if (Array.isArray(body.roles) && body.roles.length > 0) target.roles = body.roles as UserRole[];
     if (typeof body.newPassword === 'string' && body.newPassword.length >= 6) {
@@ -1183,6 +1217,16 @@ export async function handleStaticFallbackRequest<T>(
     }
     saveStaticDb(db);
     return { user: toPublicUser(target) } as T;
+  }
+
+  if (method === 'DELETE' && path.startsWith('/api/users/')) {
+    const actor = getAuthedUser(db);
+    if (!actor.roles.includes('administrador')) throw new Error('Apenas administradores podem excluir usuários.');
+    const id = path.slice('/api/users/'.length);
+    if (id === actor.id) throw new Error('Você não pode excluir sua própria conta conectada.');
+    db.users = db.users.filter((u) => u.id !== id);
+    saveStaticDb(db);
+    return { ok: true } as T;
   }
 
   // CALENDAR
@@ -1594,6 +1638,89 @@ export async function handleStaticFallbackRequest<T>(
     if (typeof body.status === 'string') doc.status = body.status as MemberDocument['status'];
     saveStaticDb(db);
     return { document: doc } as T;
+  }
+
+  // ADMIN GLOBAL DELETES
+  if (method === 'DELETE') {
+    const actor = getAuthedUser(db);
+    if (!actor.roles.includes('administrador')) {
+      throw new Error('Apenas administradores podem excluir este registro.');
+    }
+    if (/^\/api\/comandas\/[^/]+\/items\/[^/]+$/.test(path)) {
+      const parts = path.split('/');
+      const comanda = db.comandas.find((c) => c.id === parts[3]);
+      if (comanda) {
+        comanda.items = comanda.items.filter((l) => l.id !== parts[5]);
+        comanda.total = Number(comanda.items.reduce((acc, l) => acc + l.subtotal, 0).toFixed(2));
+        saveStaticDb(db);
+        return { comanda } as T;
+      }
+    }
+    if (path.startsWith('/api/comandas/')) {
+      const id = path.slice('/api/comandas/'.length);
+      db.comandas = db.comandas.filter((c) => c.id !== id);
+      saveStaticDb(db);
+      return { ok: true } as T;
+    }
+    if (path.startsWith('/api/armaria/orders/')) {
+      const id = path.slice('/api/armaria/orders/'.length);
+      db.gunsmithOrders = db.gunsmithOrders.filter((o) => o.id !== id);
+      saveStaticDb(db);
+      return { ok: true } as T;
+    }
+    if (path.startsWith('/api/armaria/schedules/')) {
+      const id = path.slice('/api/armaria/schedules/'.length);
+      db.gunsmithSchedules = db.gunsmithSchedules.filter((s) => s.id !== id);
+      saveStaticDb(db);
+      return { ok: true } as T;
+    }
+    if (path.startsWith('/api/results/')) {
+      const id = path.slice('/api/results/'.length);
+      db.competitionResults = db.competitionResults.filter((r) => r.id !== id);
+      saveStaticDb(db);
+      return { ok: true } as T;
+    }
+    if (path.startsWith('/api/habitualidades/')) {
+      const id = path.slice('/api/habitualidades/'.length);
+      db.habitualidades = db.habitualidades.filter((h) => h.id !== id);
+      saveStaticDb(db);
+      return { ok: true } as T;
+    }
+    if (path.startsWith('/api/tickets/')) {
+      const id = path.slice('/api/tickets/'.length);
+      db.supportTickets = db.supportTickets.filter((t) => t.id !== id);
+      saveStaticDb(db);
+      return { ok: true } as T;
+    }
+    if (path.startsWith('/api/documents/')) {
+      const id = path.slice('/api/documents/'.length);
+      db.documents = db.documents.filter((d) => d.id !== id);
+      saveStaticDb(db);
+      return { ok: true } as T;
+    }
+    if (path.startsWith('/api/course-enrollments/')) {
+      const id = path.slice('/api/course-enrollments/'.length);
+      const enr = db.courseEnrollments.find((e) => e.id === id);
+      if (enr) {
+        const course = db.courses.find((c) => c.id === enr.courseId);
+        if (course && course.vagasOcupadas > 0) course.vagasOcupadas -= 1;
+      }
+      db.courseEnrollments = db.courseEnrollments.filter((e) => e.id !== id);
+      saveStaticDb(db);
+      return { ok: true } as T;
+    }
+    if (path.startsWith('/api/contact-messages/')) {
+      const id = path.slice('/api/contact-messages/'.length);
+      db.contactMessages = db.contactMessages.filter((m) => m.id !== id);
+      saveStaticDb(db);
+      return { ok: true } as T;
+    }
+    if (path.startsWith('/api/instructors/')) {
+      const id = path.slice('/api/instructors/'.length);
+      db.instructors = db.instructors.filter((i) => i.id !== id);
+      saveStaticDb(db);
+      return { ok: true } as T;
+    }
   }
 
   throw new Error('Operação indisponível no modo estático. Ative o servidor Node.js na Hostinger para este recurso.');

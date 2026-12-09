@@ -11,7 +11,7 @@ import {
   Unlock,
   UserPlus,
 } from 'lucide-react';
-import { apiRequest, formatCurrency, formatDateBR } from '../api';
+import { apiRequest, formatCpf, formatCurrency, formatDateBR, formatPhone } from '../api';
 import type { ThemeConfig } from '../themes';
 import type {
   Comanda,
@@ -53,6 +53,7 @@ export function ComandasModule({
     isInstrutor && !isRecepcao ? 'abertas' : 'abertas'
   );
   const [selectedComandaId, setSelectedComandaId] = useState<string | null>(null);
+  const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
   const [message, setMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   // Novo Consumo Form State
@@ -275,6 +276,30 @@ export function ComandasModule({
     }
   };
 
+  const handleDeleteComanda = async (id: string) => {
+    setMessage(null);
+    try {
+      await apiRequest(`/api/comandas/${id}`, { method: 'DELETE' });
+      setConfirmDeleteKey(null);
+      if (selectedComandaId === id) setSelectedComandaId(null);
+      await onRefresh();
+      setMessage({ type: 'ok', text: 'Comanda excluída do sistema.' });
+    } catch (err) {
+      setMessage({ type: 'err', text: err instanceof Error ? err.message : 'Erro ao excluir comanda.' });
+    }
+  };
+
+  const handleDeleteComandaLine = async (comandaId: string, itemId: string) => {
+    setMessage(null);
+    try {
+      await apiRequest(`/api/comandas/${comandaId}/items/${itemId}`, { method: 'DELETE' });
+      await onRefresh();
+      setMessage({ type: 'ok', text: 'Item removido da comanda.' });
+    } catch (err) {
+      setMessage({ type: 'err', text: err instanceof Error ? err.message : 'Erro ao remover item da comanda.' });
+    }
+  };
+
   const clientTypeLabel = (t: ComandaClientType) =>
     t === 'filiado' ? 'Sócio / Filiado' : t === 'convidado' ? 'Convidado' : 'Visitante';
 
@@ -411,9 +436,44 @@ export function ComandasModule({
                       <span className="font-mono-num font-semibold" style={{ color: theme.accent }}>
                         {cmd.numero} · {clientTypeLabel(cmd.clientType)}
                       </span>
-                      <span className="font-mono-num font-bold" style={{ color: theme.textPrimary }}>
-                        {formatCurrency(cmd.total)}
-                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono-num font-bold" style={{ color: theme.textPrimary }}>
+                          {formatCurrency(cmd.total)}
+                        </span>
+                        {isAdmin && (
+                          confirmDeleteKey === `cmd-${cmd.id}` ? (
+                            <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteComanda(cmd.id)}
+                                className="px-2 py-0.5 rounded text-[11px] font-semibold bg-red-600 text-white cursor-pointer"
+                              >
+                                Confirmar
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteKey(null)}
+                                className="px-2 py-0.5 rounded text-[11px] border cursor-pointer"
+                                style={{ borderColor: theme.surfaceBorder }}
+                              >
+                                Cancelar
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setConfirmDeleteKey(`cmd-${cmd.id}`);
+                              }}
+                              aria-label="Excluir comanda"
+                              className="p-1 text-red-500 hover:bg-red-500/10 rounded cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )
+                        )}
+                      </div>
                     </div>
                     <h3 className="font-semibold text-base mt-1" style={{ color: theme.textPrimary }}>
                       {cmd.clienteNome}
@@ -511,6 +571,37 @@ export function ComandasModule({
                           Liberar p/ Fila
                         </button>
                       )}
+                    {isAdmin && (
+                      confirmDeleteKey === `active-${activeComanda.id}` ? (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteComanda(activeComanda.id)}
+                            className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-red-600 text-white cursor-pointer"
+                          >
+                            Confirmar Exclusão
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteKey(null)}
+                            className="px-2.5 py-1.5 rounded-lg text-xs border cursor-pointer"
+                            style={{ borderColor: theme.surfaceBorder }}
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteKey(`active-${activeComanda.id}`)}
+                          aria-label="Excluir comanda"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-red-500 border border-red-500/30 hover:bg-red-500/10 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          Excluir
+                        </button>
+                      )
+                    )}
                   </div>
                 </div>
 
@@ -576,12 +667,13 @@ export function ComandasModule({
                         <th className="py-2 px-2 text-right">Qtd</th>
                         <th className="py-2 px-2 text-right">Unitário</th>
                         <th className="py-2 pl-2 text-right">Subtotal</th>
+                        {isAdmin && <th className="py-2 pl-2"></th>}
                       </tr>
                     </thead>
                     <tbody className="divide-y" style={{ borderColor: theme.surfaceBorder }}>
                       {activeComanda.items.length === 0 ? (
                         <tr>
-                          <td colSpan={4} className="py-6 text-center text-xs" style={{ color: theme.textMuted }}>
+                          <td colSpan={isAdmin ? 5 : 4} className="py-6 text-center text-xs" style={{ color: theme.textMuted }}>
                             Nenhum consumo lançado ainda nesta comanda.
                           </td>
                         </tr>
@@ -597,6 +689,18 @@ export function ComandasModule({
                             <td className="py-2.5 px-2 text-right font-mono-num">{line.quantidade}</td>
                             <td className="py-2.5 px-2 text-right font-mono-num">{formatCurrency(line.valorUnitario)}</td>
                             <td className="py-2.5 pl-2 text-right font-mono-num font-semibold">{formatCurrency(line.subtotal)}</td>
+                            {isAdmin && (
+                              <td className="py-2.5 pl-2 text-right">
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteComandaLine(activeComanda.id, line.id)}
+                                  aria-label="Remover item da comanda"
+                                  className="p-1 text-red-500 hover:bg-red-500/10 rounded cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </td>
+                            )}
                           </tr>
                         ))
                       )}
@@ -745,19 +849,25 @@ export function ComandasModule({
                   <label className="block text-xs font-semibold mb-1">CPF *</label>
                   <input
                     required
+                    inputMode="numeric"
+                    maxLength={14}
                     value={guestCpf}
-                    onChange={(e) => setGuestCpf(e.target.value)}
-                    placeholder="000.000.000-00"
-                    className="w-full px-3 py-2 text-sm rounded-lg border bg-transparent"
+                    onChange={(e) => setGuestCpf(formatCpf(e.target.value))}
+                    placeholder="xxx.xxx.xxx-xx"
+                    className="w-full px-3 py-2 text-sm rounded-lg border bg-transparent font-mono-num"
                     style={{ borderColor: theme.surfaceBorder }}
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold mb-1">Telefone</label>
                   <input
+                    type="tel"
+                    inputMode="tel"
+                    maxLength={16}
                     value={guestPhone}
-                    onChange={(e) => setGuestPhone(e.target.value)}
-                    className="w-full px-3 py-2 text-sm rounded-lg border bg-transparent"
+                    onChange={(e) => setGuestPhone(formatPhone(e.target.value))}
+                    placeholder="(XX) X XXXX-XXXX"
+                    className="w-full px-3 py-2 text-sm rounded-lg border bg-transparent font-mono-num"
                     style={{ borderColor: theme.surfaceBorder }}
                   />
                 </div>
@@ -845,13 +955,45 @@ export function ComandasModule({
                         {cmd.clienteNome}
                       </h4>
                     </div>
-                    <div className="text-right font-mono-num">
-                      <div className="text-lg font-bold" style={{ color: theme.accent }}>
-                        {formatCurrency(cmd.total)}
+                    <div className="flex items-center gap-3">
+                      <div className="text-right font-mono-num">
+                        <div className="text-lg font-bold" style={{ color: theme.accent }}>
+                          {formatCurrency(cmd.total)}
+                        </div>
+                        <div className="text-xs" style={{ color: theme.textMuted }}>
+                          {cmd.formaPagamento || 'Pago'}
+                        </div>
                       </div>
-                      <div className="text-xs" style={{ color: theme.textMuted }}>
-                        {cmd.formaPagamento || 'Pago'}
-                      </div>
+                      {isAdmin && (
+                        confirmDeleteKey === `hist-${cmd.id}` ? (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteComanda(cmd.id)}
+                              className="px-2 py-1 rounded text-[11px] font-semibold bg-red-600 text-white cursor-pointer"
+                            >
+                              Confirmar
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteKey(null)}
+                              className="px-2 py-1 rounded text-[11px] border cursor-pointer"
+                              style={{ borderColor: theme.surfaceBorder }}
+                            >
+                              Cancelar
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteKey(`hist-${cmd.id}`)}
+                            aria-label="Excluir comanda do histórico"
+                            className="p-1.5 text-red-500 hover:bg-red-500/10 rounded cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )
+                      )}
                     </div>
                   </div>
                   <div className="text-xs flex flex-wrap gap-x-4 gap-y-1" style={{ color: theme.textMuted }}>

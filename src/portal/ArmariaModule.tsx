@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ArrowRight, CalendarClock, ClipboardCheck, Plus, Trash2, Wrench } from 'lucide-react';
-import { apiRequest, formatCurrency, formatDateBR } from '../api';
+import { apiRequest, formatCpf, formatCurrency, formatDateBR } from '../api';
 import type { ThemeConfig } from '../themes';
 import type {
   GunsmithOrder,
@@ -11,6 +11,7 @@ import type {
 
 interface ArmariaModuleProps {
   theme: ThemeConfig;
+  isAdmin?: boolean;
   orders: GunsmithOrder[];
   schedules: GunsmithSchedule[];
   storeProducts: StoreProduct[];
@@ -27,6 +28,7 @@ const ORDER_STATUSES: GunsmithOrderStatus[] = [
 
 export function ArmariaModule({
   theme,
+  isAdmin = false,
   orders,
   schedules,
   storeProducts,
@@ -35,6 +37,7 @@ export function ArmariaModule({
   const [tab, setTab] = useState<'ordens' | 'nova-entrada' | 'agendamentos' | 'servicos-loja'>('ordens');
   const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [moveNote, setMoveNote] = useState<Record<string, string>>({});
+  const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
 
   // Full weapon entry registry form with ALL requested fields
   const [entryForm, setEntryForm] = useState({
@@ -132,7 +135,7 @@ export function ArmariaModule({
   const handleConvertScheduleToEntry = (sch: GunsmithSchedule) => {
     setEntryForm((prev) => ({
       ...prev,
-      cpf: sch.cpf,
+      cpf: formatCpf(sch.cpf),
       nomeProprietario: sch.nomeCliente,
       servicos: sch.servicoDesejado,
       descricaoServico: `${sch.modeloArma} (${sch.calibre}) — ${sch.observacoes}`,
@@ -140,6 +143,30 @@ export function ArmariaModule({
       dataEntrega: sch.dataPreferencial || '',
     }));
     setTab('nova-entrada');
+  };
+
+  const handleDeleteOrder = async (id: string) => {
+    setMsg(null);
+    try {
+      await apiRequest(`/api/armaria/orders/${id}`, { method: 'DELETE' });
+      setConfirmDeleteKey(null);
+      await onRefresh();
+      setMsg({ type: 'ok', text: 'Registro de arma excluído da Armaria.' });
+    } catch (err) {
+      setMsg({ type: 'err', text: err instanceof Error ? err.message : 'Erro ao excluir registro.' });
+    }
+  };
+
+  const handleDeleteSchedule = async (id: string) => {
+    setMsg(null);
+    try {
+      await apiRequest(`/api/armaria/schedules/${id}`, { method: 'DELETE' });
+      setConfirmDeleteKey(null);
+      await onRefresh();
+      setMsg({ type: 'ok', text: 'Agendamento/orçamento excluído.' });
+    } catch (err) {
+      setMsg({ type: 'err', text: err instanceof Error ? err.message : 'Erro ao excluir agendamento.' });
+    }
   };
 
   const handleCreateService = async (e: React.FormEvent) => {
@@ -257,13 +284,45 @@ export function ArmariaModule({
                     {ord.nomeProprietario} <span className="font-mono-num text-sm font-normal">({ord.cpf})</span>
                   </h3>
                 </div>
-                <div className="text-right font-mono-num">
-                  <div className="text-lg font-bold" style={{ color: theme.accent }}>
-                    {formatCurrency(ord.valorServico)}
+                <div className="flex items-start gap-3">
+                  <div className="text-right font-mono-num">
+                    <div className="text-lg font-bold" style={{ color: theme.accent }}>
+                      {formatCurrency(ord.valorServico)}
+                    </div>
+                    <div className="text-xs" style={{ color: theme.textMuted }}>
+                      Entrega prevista: {ord.dataEntrega ? formatDateBR(ord.dataEntrega) : 'A definir'}
+                    </div>
                   </div>
-                  <div className="text-xs" style={{ color: theme.textMuted }}>
-                    Entrega prevista: {ord.dataEntrega ? formatDateBR(ord.dataEntrega) : 'A definir'}
-                  </div>
+                  {isAdmin && (
+                    confirmDeleteKey === `ord-${ord.id}` ? (
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteOrder(ord.id)}
+                          className="px-2 py-1 rounded text-[11px] font-semibold bg-red-600 text-white cursor-pointer"
+                        >
+                          Confirmar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteKey(null)}
+                          className="px-2 py-1 rounded text-[11px] border cursor-pointer"
+                          style={{ borderColor: theme.surfaceBorder }}
+                        >
+                          Cancelar
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteKey(`ord-${ord.id}`)}
+                        aria-label="Excluir registro de arma"
+                        className="p-1.5 text-red-500 hover:bg-red-500/10 rounded cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )
+                  )}
                 </div>
               </div>
 
@@ -386,9 +445,11 @@ export function ArmariaModule({
               <label className="block text-xs font-semibold mb-1">CPF do Proprietário *</label>
               <input
                 required
+                inputMode="numeric"
+                maxLength={14}
                 value={entryForm.cpf}
-                onChange={(e) => setEntryForm({ ...entryForm, cpf: e.target.value })}
-                placeholder="000.000.000-00"
+                onChange={(e) => setEntryForm({ ...entryForm, cpf: formatCpf(e.target.value) })}
+                placeholder="xxx.xxx.xxx-xx"
                 className="w-full px-3 py-2 text-sm rounded-lg border bg-transparent font-mono-num"
                 style={{ borderColor: theme.surfaceBorder }}
               />
@@ -592,6 +653,36 @@ export function ArmariaModule({
                     Registrar Entrada
                     <ArrowRight className="w-3.5 h-3.5" />
                   </button>
+                  {isAdmin && (
+                    confirmDeleteKey === `sch-${sch.id}` ? (
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteSchedule(sch.id)}
+                          className="px-2 py-1 rounded text-[11px] font-semibold bg-red-600 text-white cursor-pointer"
+                        >
+                          Confirmar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteKey(null)}
+                          className="px-2 py-1 rounded text-[11px] border cursor-pointer"
+                          style={{ borderColor: theme.surfaceBorder }}
+                        >
+                          Cancelar
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteKey(`sch-${sch.id}`)}
+                        aria-label="Excluir agendamento"
+                        className="p-1.5 text-red-500 hover:bg-red-500/10 rounded cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )
+                  )}
                 </div>
               </div>
             ))

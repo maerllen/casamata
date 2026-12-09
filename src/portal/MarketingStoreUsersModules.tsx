@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Calendar, Check, Palette, Plus, ShoppingBag, Trash2, Users } from 'lucide-react';
-import { apiRequest, formatCurrency, formatDateBR } from '../api';
+import { apiRequest, formatCpf, formatCurrency, formatDateBR, formatPhone } from '../api';
 import { SITE_THEMES, THEME_LIST, type ThemeConfig } from '../themes';
 import {
   ALL_ROLES,
@@ -9,6 +9,7 @@ import {
   type CalendarEvent,
   type Course,
   type CourseEnrollment,
+  type Instructor,
   type MediaItem,
   type SiteSettings,
   type SiteThemeId,
@@ -170,23 +171,28 @@ export function ThemesMarketingPanel({
 // =========================================================================
 export function CalendarCoursesPanel({
   theme,
+  isAdmin = false,
   canManageCoursesAndMedia,
   calendarEvents,
   courses,
   courseEnrollments,
+  instructors = [],
   mediaItems,
   onRefresh,
 }: {
   theme: ThemeConfig;
+  isAdmin?: boolean;
   canManageCoursesAndMedia: boolean;
   calendarEvents: CalendarEvent[];
   courses: Course[];
   courseEnrollments: CourseEnrollment[];
+  instructors?: Instructor[];
   mediaItems: MediaItem[];
   onRefresh: () => Promise<void>;
 }) {
-  const [sub, setSub] = useState<'calendario' | 'cursos' | 'midias'>('calendario');
+  const [sub, setSub] = useState<'calendario' | 'cursos' | 'midias' | 'instrutores'>('calendario');
   const [msg, setMsg] = useState<string | null>(null);
+  const [confirmKey, setConfirmKey] = useState<string | null>(null);
 
   const [evForm, setEvForm] = useState({
     titulo: '',
@@ -234,7 +240,30 @@ export function CalendarCoursesPanel({
 
   const handleDeleteEvent = async (id: string) => {
     await apiRequest(`/api/calendar/${id}`, { method: 'DELETE' });
+    setConfirmKey(null);
     await onRefresh();
+    setMsg('Evento removido do calendário.');
+  };
+
+  const handleDeleteCourse = async (id: string) => {
+    await apiRequest(`/api/courses/${id}`, { method: 'DELETE' });
+    setConfirmKey(null);
+    await onRefresh();
+    setMsg('Curso excluído com sucesso.');
+  };
+
+  const handleDeleteEnrollment = async (id: string) => {
+    await apiRequest(`/api/course-enrollments/${id}`, { method: 'DELETE' });
+    setConfirmKey(null);
+    await onRefresh();
+    setMsg('Inscrição de curso excluída.');
+  };
+
+  const handleDeleteInstructor = async (id: string) => {
+    await apiRequest(`/api/instructors/${id}`, { method: 'DELETE' });
+    setConfirmKey(null);
+    await onRefresh();
+    setMsg('Instrutor excluído do sistema.');
   };
 
   const handleAddCourse = async (e: React.FormEvent) => {
@@ -323,6 +352,20 @@ export function CalendarCoursesPanel({
               Mídias ({mediaItems.length})
             </button>
           </>
+        )}
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={() => setSub('instrutores')}
+            className="px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer"
+            style={{
+              backgroundColor: sub === 'instrutores' ? theme.accent : theme.surfaceBg,
+              color: sub === 'instrutores' ? '#FFFFFF' : theme.textPrimary,
+              border: `1px solid ${sub === 'instrutores' ? theme.accent : theme.surfaceBorder}`,
+            }}
+          >
+            Instrutores ({instructors.length})
+          </button>
         )}
       </div>
 
@@ -534,26 +577,112 @@ export function CalendarCoursesPanel({
             </button>
           </form>
 
-          <div className="lg:col-span-7 space-y-4">
-            <h4 className="font-semibold text-sm">Inscrições Recebidas ({courseEnrollments.length})</h4>
-            <div className="space-y-2">
-              {courseEnrollments.map((enr) => (
-                <div
-                  key={enr.id}
-                  className="rounded-lg border p-3.5 text-xs flex items-center justify-between"
-                  style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder }}
-                >
-                  <div>
-                    <div className="font-semibold text-sm" style={{ color: theme.textPrimary }}>{enr.nome}</div>
-                    <div style={{ color: theme.textMuted }}>
-                      {enr.courseTitle} · {enr.telefone} · {enr.ehSocio ? `Sócio (${enr.numeroFiliacao || 'sim'})` : 'Não sócio'}
+          <div className="lg:col-span-7 space-y-6">
+            <div className="space-y-2.5">
+              <h4 className="font-semibold text-sm">Cursos Cadastrados ({courses.length})</h4>
+              {courses.length === 0 ? (
+                <div className="text-xs" style={{ color: theme.textMuted }}>Nenhum curso cadastrado.</div>
+              ) : (
+                courses.map((c) => (
+                  <div
+                    key={c.id}
+                    className="rounded-lg border p-3.5 text-xs flex items-center justify-between gap-3"
+                    style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder }}
+                  >
+                    <div className="min-w-0">
+                      <div className="font-semibold text-sm truncate" style={{ color: theme.textPrimary }}>
+                        {c.titulo}
+                      </div>
+                      <div style={{ color: theme.textMuted }}>
+                        {formatDateBR(c.data)} · {c.instrutorNome} · Vagas: {c.vagasOcupadas}/{c.vagasTotais}
+                      </div>
+                    </div>
+                    {confirmKey === `course-${c.id}` ? (
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteCourse(c.id)}
+                          className="px-2 py-1 rounded text-[11px] font-semibold bg-red-600 text-white cursor-pointer"
+                        >
+                          Confirmar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmKey(null)}
+                          className="px-2 py-1 rounded text-[11px] border cursor-pointer"
+                          style={{ borderColor: theme.surfaceBorder }}
+                        >
+                          Cancelar
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmKey(`course-${c.id}`)}
+                        aria-label="Excluir curso"
+                        className="p-1.5 text-red-500 hover:bg-red-500/10 rounded cursor-pointer shrink-0"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="space-y-2.5">
+              <h4 className="font-semibold text-sm">Inscrições Recebidas ({courseEnrollments.length})</h4>
+              <div className="space-y-2">
+                {courseEnrollments.map((enr) => (
+                  <div
+                    key={enr.id}
+                    className="rounded-lg border p-3.5 text-xs flex items-center justify-between gap-3"
+                    style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder }}
+                  >
+                    <div className="min-w-0">
+                      <div className="font-semibold text-sm" style={{ color: theme.textPrimary }}>{enr.nome}</div>
+                      <div style={{ color: theme.textMuted }}>
+                        {enr.courseTitle} · {enr.telefone} · {enr.ehSocio ? `Sócio (${enr.numeroFiliacao || 'sim'})` : 'Não sócio'}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="font-mono-num" style={{ color: theme.textMuted }}>
+                        {formatDateBR(enr.createdAt)}
+                      </span>
+                      {isAdmin && (
+                        confirmKey === `enr-${enr.id}` ? (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteEnrollment(enr.id)}
+                              className="px-2 py-1 rounded text-[11px] font-semibold bg-red-600 text-white cursor-pointer"
+                            >
+                              Confirmar
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmKey(null)}
+                              className="px-2 py-1 rounded text-[11px] border cursor-pointer"
+                              style={{ borderColor: theme.surfaceBorder }}
+                            >
+                              Cancelar
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmKey(`enr-${enr.id}`)}
+                            aria-label="Excluir inscrição"
+                            className="p-1.5 text-red-500 hover:bg-red-500/10 rounded cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )
+                      )}
                     </div>
                   </div>
-                  <span className="font-mono-num" style={{ color: theme.textMuted }}>
-                    {formatDateBR(enr.createdAt)}
-                  </span>
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
           </div>
         </div>
@@ -654,6 +783,62 @@ export function CalendarCoursesPanel({
               </div>
             ))}
           </div>
+        </div>
+      )}
+
+      {sub === 'instrutores' && isAdmin && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {instructors.length === 0 ? (
+            <div className="text-xs" style={{ color: theme.textMuted }}>Nenhum instrutor cadastrado.</div>
+          ) : (
+            instructors.map((inst) => (
+              <div
+                key={inst.id}
+                className="rounded-xl border p-4 flex items-center justify-between gap-3"
+                style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder }}
+              >
+                <div className="min-w-0">
+                  <div className="font-semibold text-sm truncate" style={{ color: theme.textPrimary }}>
+                    {inst.nome}
+                  </div>
+                  <div className="text-xs" style={{ color: theme.accent }}>
+                    {inst.especialidade}
+                  </div>
+                  <div className="text-xs mt-0.5 truncate" style={{ color: theme.textMuted }}>
+                    {inst.registro}
+                  </div>
+                </div>
+                {confirmKey === `inst-${inst.id}` ? (
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteInstructor(inst.id)}
+                      className="px-2 py-1 rounded text-[11px] font-semibold bg-red-600 text-white cursor-pointer"
+                    >
+                      Confirmar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmKey(null)}
+                      className="px-2 py-1 rounded text-[11px] border cursor-pointer"
+                      style={{ borderColor: theme.surfaceBorder }}
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmKey(`inst-${inst.id}`)}
+                    aria-label="Excluir instrutor"
+                    className="p-1.5 text-red-500 hover:bg-red-500/10 rounded cursor-pointer shrink-0"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+            ))
+          )}
         </div>
       )}
     </div>
@@ -944,11 +1129,13 @@ export function StoreSalesPanel({
 export function UsersAccessPanel({
   theme,
   isAdmin,
+  currentUserId,
   users,
   onRefresh,
 }: {
   theme: ThemeConfig;
   isAdmin: boolean;
+  currentUserId: string;
   users: UserPublic[];
   onRefresh: () => Promise<void>;
 }) {
@@ -965,6 +1152,9 @@ export function UsersAccessPanel({
   });
   const [editingRolesUserId, setEditingRolesUserId] = useState<string | null>(null);
   const [editPassword, setEditPassword] = useState('');
+  const [editCpf, setEditCpf] = useState('');
+  const [editTelefone, setEditTelefone] = useState('');
+  const [confirmDeleteUserId, setConfirmDeleteUserId] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   const toggleNewRole = (role: UserRole) => {
@@ -978,8 +1168,19 @@ export function UsersAccessPanel({
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
     setMsg(null);
+    if (form.cpf.replace(/\D/g, '').length !== 11) {
+      setMsg({ type: 'err', text: 'Informe um CPF válido no formato xxx.xxx.xxx-xx (11 dígitos).' });
+      return;
+    }
     try {
-      await apiRequest('/api/users', { method: 'POST', body: form });
+      await apiRequest('/api/users', {
+        method: 'POST',
+        body: {
+          ...form,
+          cpf: formatCpf(form.cpf),
+          telefone: form.telefone ? formatPhone(form.telefone) : '',
+        },
+      });
       await onRefresh();
       setForm({
         nome: '',
@@ -1015,6 +1216,38 @@ export function UsersAccessPanel({
     }
   };
 
+  const handleOpenEditUser = (u: UserPublic) => {
+    if (editingRolesUserId === u.id) {
+      setEditingRolesUserId(null);
+      return;
+    }
+    setEditingRolesUserId(u.id);
+    setEditCpf(formatCpf(u.cpf));
+    setEditTelefone(formatPhone(u.telefone || ''));
+    setEditPassword('');
+  };
+
+  const handleUpdateUserData = async (userId: string) => {
+    setMsg(null);
+    if (editCpf.replace(/\D/g, '').length !== 11) {
+      setMsg({ type: 'err', text: 'Informe um CPF válido no formato xxx.xxx.xxx-xx (11 dígitos).' });
+      return;
+    }
+    try {
+      await apiRequest(`/api/users/${userId}`, {
+        method: 'PATCH',
+        body: {
+          cpf: formatCpf(editCpf),
+          telefone: editTelefone ? formatPhone(editTelefone) : '',
+        },
+      });
+      await onRefresh();
+      setMsg({ type: 'ok', text: 'CPF e telefone atualizados com sucesso.' });
+    } catch (err) {
+      setMsg({ type: 'err', text: err instanceof Error ? err.message : 'Erro ao atualizar dados do usuário.' });
+    }
+  };
+
   const handleUpdatePassword = async (userId: string) => {
     if (editPassword.length < 6) {
       setMsg({ type: 'err', text: 'Informe uma nova senha com pelo menos 6 caracteres.' });
@@ -1030,6 +1263,19 @@ export function UsersAccessPanel({
       setMsg({ type: 'ok', text: 'Senha redefinida com sucesso.' });
     } catch (err) {
       setMsg({ type: 'err', text: err instanceof Error ? err.message : 'Erro ao redefinir senha.' });
+    }
+  };
+
+  const handleDeleteUser = async (userId: string) => {
+    setMsg(null);
+    try {
+      await apiRequest(`/api/users/${userId}`, { method: 'DELETE' });
+      setConfirmDeleteUserId(null);
+      if (editingRolesUserId === userId) setEditingRolesUserId(null);
+      await onRefresh();
+      setMsg({ type: 'ok', text: 'Usuário excluído do sistema com sucesso.' });
+    } catch (err) {
+      setMsg({ type: 'err', text: err instanceof Error ? err.message : 'Erro ao excluir usuário.' });
     }
   };
 
@@ -1088,19 +1334,24 @@ export function UsersAccessPanel({
             />
             <input
               required
-              placeholder="CPF *"
+              inputMode="numeric"
+              maxLength={14}
+              placeholder="CPF (xxx.xxx.xxx-xx) *"
               value={form.cpf}
-              onChange={(e) => setForm({ ...form, cpf: e.target.value })}
+              onChange={(e) => setForm({ ...form, cpf: formatCpf(e.target.value) })}
               className="w-full px-3 py-2 text-sm rounded-lg border bg-transparent font-mono-num"
               style={{ borderColor: theme.surfaceBorder }}
             />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <input
-              placeholder="Telefone / WhatsApp"
+              type="tel"
+              inputMode="tel"
+              maxLength={16}
+              placeholder="Telefone (XX) X XXXX-XXXX"
               value={form.telefone}
-              onChange={(e) => setForm({ ...form, telefone: e.target.value })}
-              className="w-full px-3 py-2 text-sm rounded-lg border bg-transparent"
+              onChange={(e) => setForm({ ...form, telefone: formatPhone(e.target.value) })}
+              className="w-full px-3 py-2 text-sm rounded-lg border bg-transparent font-mono-num"
               style={{ borderColor: theme.surfaceBorder }}
             />
             <input
@@ -1185,17 +1436,50 @@ export function UsersAccessPanel({
                   </div>
                   <div className="text-xs font-mono-num" style={{ color: theme.textMuted }}>
                     {u.email} · CPF: {u.cpf}
+                    {u.telefone ? ` · Tel: ${u.telefone}` : ''}
                   </div>
                 </div>
                 {isAdmin && (
-                  <button
-                    type="button"
-                    onClick={() => setEditingRolesUserId(editingRolesUserId === u.id ? null : u.id)}
-                    className="text-xs font-semibold hover:underline cursor-pointer"
-                    style={{ color: theme.accent }}
-                  >
-                    {editingRolesUserId === u.id ? 'Fechar edição' : 'Editar acessos / senha'}
-                  </button>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEditUser(u)}
+                      className="text-xs font-semibold hover:underline cursor-pointer"
+                      style={{ color: theme.accent }}
+                    >
+                      {editingRolesUserId === u.id ? 'Fechar edição' : 'Editar dados / acessos'}
+                    </button>
+                    {u.id !== currentUserId && (
+                      confirmDeleteUserId === u.id ? (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteUser(u.id)}
+                            className="px-2 py-1 rounded text-[11px] font-semibold bg-red-600 text-white cursor-pointer"
+                          >
+                            Confirmar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteUserId(null)}
+                            className="px-2 py-1 rounded text-[11px] border cursor-pointer"
+                            style={{ borderColor: theme.surfaceBorder }}
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteUserId(u.id)}
+                          aria-label="Excluir usuário"
+                          className="p-1.5 text-red-500 hover:bg-red-500/10 rounded cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )
+                    )}
+                  </div>
                 )}
               </div>
 
@@ -1228,6 +1512,35 @@ export function UsersAccessPanel({
                         </button>
                       );
                     })}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <input
+                      inputMode="numeric"
+                      maxLength={14}
+                      value={editCpf}
+                      onChange={(e) => setEditCpf(formatCpf(e.target.value))}
+                      placeholder="xxx.xxx.xxx-xx"
+                      className="px-3 py-1.5 text-xs rounded-lg border bg-transparent font-mono-num"
+                      style={{ borderColor: theme.surfaceBorder }}
+                    />
+                    <input
+                      type="tel"
+                      inputMode="tel"
+                      maxLength={16}
+                      value={editTelefone}
+                      onChange={(e) => setEditTelefone(formatPhone(e.target.value))}
+                      placeholder="(XX) X XXXX-XXXX"
+                      className="px-3 py-1.5 text-xs rounded-lg border bg-transparent font-mono-num"
+                      style={{ borderColor: theme.surfaceBorder }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleUpdateUserData(u.id)}
+                      className="px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer"
+                      style={{ borderColor: theme.accent, color: theme.accent }}
+                    >
+                      Salvar CPF / Tel
+                    </button>
                   </div>
                   <div className="flex gap-2">
                     <input
