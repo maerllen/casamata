@@ -1,13 +1,9 @@
 -- =============================================================================
 -- CASAMATA CLUBE DE TIRO E CAÇA — SCRIPT DE BANCO DE DADOS (MySQL 8.0+)
--- Charset: utf8mb4 | Engine: InnoDB
+-- Banco Hostinger: u552818109_casamata | Charset: utf8mb4 | Engine: InnoDB
 -- =============================================================================
 
-CREATE DATABASE IF NOT EXISTS `casamata_clube`
-  CHARACTER SET utf8mb4
-  COLLATE utf8mb4_unicode_ci;
-
-USE `casamata_clube`;
+USE `u552818109_casamata`;
 
 -- -----------------------------------------------------------------------------
 -- 1. CONFIGURAÇÕES GERAIS E TEMA DO SITE (MARKETING / ADMIN)

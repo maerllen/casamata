@@ -1,6 +1,11 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import {
+  enqueueSaveToMySQL,
+  initMySQLConnection,
+  loadStateFromMySQL,
+} from './mysql';
 import type {
   CalendarEvent,
   Comanda,
@@ -850,6 +855,21 @@ function createSeedDatabase(): CasamataDatabase {
 
 let cachedDb: CasamataDatabase | null = null;
 
+export async function initDatabase(): Promise<void> {
+  const connected = await initMySQLConnection();
+  if (connected) {
+    const remoteState = await loadStateFromMySQL();
+    if (remoteState) {
+      cachedDb = remoteState;
+      return;
+    }
+    const seeded = loadDb();
+    enqueueSaveToMySQL(seeded);
+  } else {
+    loadDb();
+  }
+}
+
 export function loadDb(): CasamataDatabase {
   if (cachedDb) return cachedDb;
   try {
@@ -878,4 +898,5 @@ export function saveDb(db: CasamataDatabase): void {
   const tmpFile = `${DB_FILE}.${process.pid}.tmp`;
   fs.writeFileSync(tmpFile, JSON.stringify(db, null, 2), 'utf-8');
   fs.renameSync(tmpFile, DB_FILE);
+  enqueueSaveToMySQL(db);
 }

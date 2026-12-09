@@ -4,7 +4,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { createServer as createViteServer } from 'vite';
-import { hashPassword, loadDb, saveDb, toPublicUser, verifyPassword, type StoredUser } from './server/db';
+import {
+  hashPassword,
+  initDatabase,
+  loadDb,
+  saveDb,
+  toPublicUser,
+  verifyPassword,
+  type StoredUser,
+} from './server/db';
+import { isMySQLActive } from './server/mysql';
 import type {
   CalendarCategory,
   ComandaClientType,
@@ -15,7 +24,7 @@ import type {
 } from './src/types';
 
 const app = express();
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 
 // In-memory signing secret fallback (never written to disk or hardcoded)
 const SESSION_SECRET =
@@ -1465,11 +1474,29 @@ app.get('/api/admin/mysql-script', requireAuth, requireRoles('administrador'), (
   res.json({ filename: 'casamata_mysql.sql', sql: content });
 });
 
+app.get('/api/admin/env-template', requireAuth, requireRoles('administrador'), (_req, res) => {
+  const envFile = path.resolve(process.cwd(), '.env.example');
+  if (!fs.existsSync(envFile)) {
+    res.status(404).json({ error: 'Arquivo modelo .env não encontrado.' });
+    return;
+  }
+  const content = fs.readFileSync(envFile, 'utf-8');
+  res.json({ filename: '.env.example', content });
+});
+
+app.get('/api/health', (_req, res) => {
+  res.json({
+    status: 'ok',
+    databaseMode: isMySQLActive() ? 'mysql' : 'local-persistent',
+  });
+});
+
 // =========================================================================
 // VITE DEV MIDDLEWARE OR PRODUCTION STATIC SERVING
 // =========================================================================
 
 async function startServer() {
+  await initDatabase();
   const isProd = process.env.NODE_ENV === 'production' && fs.existsSync(path.resolve(process.cwd(), 'dist', 'index.html'));
 
   if (!isProd) {

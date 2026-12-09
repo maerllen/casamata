@@ -5,6 +5,7 @@ import {
   ClipboardList,
   Database,
   ExternalLink,
+  FileCode,
   LayoutDashboard,
   LogOut,
   Palette,
@@ -279,26 +280,52 @@ export function AdminPortal({
                   </p>
                 </div>
                 {isRealAdmin && (
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      const res = await apiRequest<{ filename: string; sql: string }>('/api/admin/mysql-script');
-                      const blob = new Blob([res.sql], { type: 'application/sql;charset=utf-8' });
-                      const url = URL.createObjectURL(blob);
-                      const a = document.createElement('a');
-                      a.href = url;
-                      a.download = res.filename;
-                      document.body.appendChild(a);
-                      a.click();
-                      document.body.removeChild(a);
-                      URL.revokeObjectURL(url);
-                    }}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-semibold text-white cursor-pointer whitespace-nowrap self-start"
-                    style={{ backgroundColor: theme.accent }}
-                  >
-                    <Database className="w-4 h-4" />
-                    Baixar Script MySQL (.sql)
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2 self-start">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const res = await apiRequest<{ filename: string; sql: string }>('/api/admin/mysql-script');
+                        const blob = new Blob([res.sql], { type: 'application/sql;charset=utf-8' });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = res.filename;
+                        document.body.appendChild(a);
+                        a.click();
+                        document.body.removeChild(a);
+                        URL.revokeObjectURL(url);
+                      }}
+                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-semibold text-white cursor-pointer whitespace-nowrap"
+                      style={{ backgroundColor: theme.accent }}
+                    >
+                      <Database className="w-4 h-4" />
+                      Baixar Script MySQL (.sql)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const res = await apiRequest<{ filename: string; content: string }>('/api/admin/env-template');
+                        const blob = new Blob([res.content], { type: 'text/plain;charset=utf-8' });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = res.filename;
+                        document.body.appendChild(a);
+                        a.click();
+                        document.body.removeChild(a);
+                        URL.revokeObjectURL(url);
+                      }}
+                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-semibold border cursor-pointer whitespace-nowrap"
+                      style={{
+                        borderColor: theme.surfaceBorder,
+                        backgroundColor: theme.surfaceBg,
+                        color: theme.textPrimary,
+                      }}
+                    >
+                      <FileCode className="w-4 h-4" />
+                      Baixar Modelo .env
+                    </button>
+                  </div>
                 )}
               </div>
 
