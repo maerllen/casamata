@@ -1546,6 +1546,48 @@ export async function handleStaticFallbackRequest<T>(
     return { product } as T;
   }
 
+  if (method === 'PATCH' && path.startsWith('/api/store/')) {
+    const actor = getAuthedUser(db);
+    const id = path.slice('/api/store/'.length);
+    const product = db.storeProducts.find((p) => p.id === id);
+    if (!product) throw new Error('Item não encontrado.');
+    if (
+      !actor.roles.includes('administrador') &&
+      !actor.roles.includes('venda') &&
+      product.categoria !== 'Serviços de Armaria'
+    ) {
+      throw new Error('Armeiro só pode editar serviços de armaria.');
+    }
+    if (typeof body.nome === 'string' && body.nome.trim()) product.nome = body.nome.trim();
+    if (
+      typeof body.categoria === 'string' &&
+      (actor.roles.includes('administrador') || actor.roles.includes('venda'))
+    ) {
+      product.categoria = body.categoria as StoreCategory;
+    }
+    if (typeof body.calibreOuEspecificacao === 'string') {
+      product.calibreOuEspecificacao = body.calibreOuEspecificacao;
+    }
+    if (typeof body.descricao === 'string') product.descricao = body.descricao;
+    if (body.preco !== undefined) product.preco = Number(body.preco) || 0;
+    if (body.precoPromocional !== undefined) {
+      product.precoPromocional =
+        body.precoPromocional === '' || body.precoPromocional === null || Number(body.precoPromocional) <= 0
+          ? undefined
+          : Number(body.precoPromocional);
+    }
+    if (body.estoque !== undefined) product.estoque = Number(body.estoque) || 0;
+    if (typeof body.destaque === 'boolean') product.destaque = body.destaque;
+    if (Array.isArray(body.formasPagamento) && body.formasPagamento.length > 0) {
+      product.formasPagamento = body.formasPagamento as string[];
+    }
+    if (typeof body.fotoUrl === 'string' && body.fotoUrl.trim()) {
+      product.fotoUrl = body.fotoUrl.trim();
+    }
+    saveStaticDb(db);
+    return { product } as T;
+  }
+
   if (method === 'DELETE' && path.startsWith('/api/store/')) {
     getAuthedUser(db);
     const id = path.slice('/api/store/'.length);
@@ -1681,6 +1723,7 @@ export async function handleStaticFallbackRequest<T>(
       valorServico: Number(body.valorServico) || 0,
       descricaoServico: String(body.descricaoServico || ''),
       dataEntrega: String(body.dataEntrega || ''),
+      fotoUrl: typeof body.fotoUrl === 'string' && body.fotoUrl.trim() ? body.fotoUrl.trim() : undefined,
       status: 'Entrada',
       movimentacoes: [
         {
@@ -1714,12 +1757,50 @@ export async function handleStaticFallbackRequest<T>(
     return { order } as T;
   }
 
+  if (method === 'PATCH' && /^\/api\/armaria\/orders\/[^/]+$/.test(path)) {
+    const actor = getAuthedUser(db);
+    const id = path.slice('/api/armaria/orders/'.length);
+    const order = db.gunsmithOrders.find((o) => o.id === id);
+    if (!order) throw new Error('Ordem não encontrada.');
+    if (typeof body.dataEntrada === 'string' && body.dataEntrada.trim()) order.dataEntrada = body.dataEntrada.trim();
+    if (typeof body.horaEntrada === 'string' && body.horaEntrada.trim()) order.horaEntrada = body.horaEntrada.trim();
+    if (typeof body.cpf === 'string' && body.cpf.trim()) order.cpf = body.cpf.trim();
+    if (typeof body.nomeProprietario === 'string' && body.nomeProprietario.trim()) order.nomeProprietario = body.nomeProprietario.trim();
+    if (typeof body.acessoriosInseridos === 'string') order.acessoriosInseridos = body.acessoriosInseridos;
+    if (typeof body.carregadores === 'string') order.carregadores = body.carregadores;
+    if (typeof body.craf === 'string') order.craf = body.craf;
+    if (typeof body.sigma === 'string') order.sigma = body.sigma;
+    if (typeof body.sinarm === 'string') order.sinarm = body.sinarm;
+    if (typeof body.guia === 'string') order.guia = body.guia;
+    if (typeof body.porte === 'string') order.porte = body.porte;
+    if (typeof body.servicos === 'string' && body.servicos.trim()) order.servicos = body.servicos.trim();
+    if (body.valorServico !== undefined) order.valorServico = Number(body.valorServico) || 0;
+    if (typeof body.descricaoServico === 'string') order.descricaoServico = body.descricaoServico;
+    if (typeof body.dataEntrega === 'string') order.dataEntrega = body.dataEntrega;
+    if (typeof body.fotoUrl === 'string') {
+      order.fotoUrl = body.fotoUrl.trim() ? body.fotoUrl.trim() : undefined;
+    }
+    order.movimentacoes.push({
+      dataHora: new Date().toISOString().replace('T', ' ').slice(0, 16),
+      status: order.status,
+      observacao: 'Dados da ordem de serviço / arma atualizados.',
+      responsavel: actor.nome,
+    });
+    saveStaticDb(db);
+    return { order } as T;
+  }
+
   if (method === 'PATCH' && path.startsWith('/api/armaria/schedules/')) {
     getAuthedUser(db);
     const id = path.slice('/api/armaria/schedules/'.length);
     const sch = db.gunsmithSchedules.find((s) => s.id === id);
     if (!sch) throw new Error('Agendamento não encontrado.');
     if (typeof body.status === 'string') sch.status = body.status as GunsmithSchedule['status'];
+    if (typeof body.servicoDesejado === 'string' && body.servicoDesejado.trim()) sch.servicoDesejado = body.servicoDesejado.trim();
+    if (typeof body.modeloArma === 'string' && body.modeloArma.trim()) sch.modeloArma = body.modeloArma.trim();
+    if (typeof body.calibre === 'string') sch.calibre = body.calibre;
+    if (typeof body.dataPreferencial === 'string') sch.dataPreferencial = body.dataPreferencial;
+    if (typeof body.observacoes === 'string') sch.observacoes = body.observacoes;
     if (body.valorEstimado !== undefined) sch.valorEstimado = Number(body.valorEstimado) || 0;
     saveStaticDb(db);
     return { schedule: sch } as T;

@@ -256,6 +256,7 @@ export interface GunsmithOrder {
   valorServico: number;
   descricaoServico: string;
   dataEntrega: string;
+  fotoUrl?: string;
   status: GunsmithOrderStatus;
   movimentacoes: GunsmithMovement[];
   createdAt: string;

@@ -1120,17 +1120,29 @@ app.patch('/api/store/:id', requireAuth, requireRoles('venda', 'armeiro'), (req:
   }
 
   if (typeof req.body?.nome === 'string' && req.body.nome.trim()) product.nome = cleanStr(req.body.nome, 140);
+  if (
+    typeof req.body?.categoria === 'string' &&
+    VALID_STORE_CATS.includes(req.body.categoria as StoreCategory) &&
+    (actor.roles.includes('administrador') || actor.roles.includes('venda'))
+  ) {
+    product.categoria = req.body.categoria as StoreCategory;
+  }
+  if (typeof req.body?.calibreOuEspecificacao === 'string') {
+    product.calibreOuEspecificacao = cleanStr(req.body.calibreOuEspecificacao, 80);
+  }
   if (typeof req.body?.descricao === 'string') product.descricao = cleanStr(req.body.descricao, 600);
   if (req.body?.preco !== undefined) product.preco = cleanNumber(req.body.preco, 0);
   if (req.body?.precoPromocional !== undefined) {
     product.precoPromocional =
-      req.body.precoPromocional === '' || Number(req.body.precoPromocional) <= 0
+      req.body.precoPromocional === '' || req.body.precoPromocional === null || Number(req.body.precoPromocional) <= 0
         ? undefined
         : cleanNumber(req.body.precoPromocional, 0);
   }
   if (req.body?.estoque !== undefined) product.estoque = cleanNumber(req.body.estoque, 0, 100000);
+  if (typeof req.body?.destaque === 'boolean') product.destaque = req.body.destaque;
   if (Array.isArray(req.body?.formasPagamento)) {
-    product.formasPagamento = req.body.formasPagamento.map((f: unknown) => cleanStr(f, 40)).filter(Boolean);
+    const nextPayments = req.body.formasPagamento.map((f: unknown) => cleanStr(f, 40)).filter(Boolean);
+    if (nextPayments.length > 0) product.formasPagamento = nextPayments;
   }
   if (typeof req.body?.fotoUrl === 'string' && req.body.fotoUrl.trim()) {
     product.fotoUrl = cleanUrl(req.body.fotoUrl, product.fotoUrl);
@@ -1174,6 +1186,21 @@ app.patch('/api/armaria/schedules/:id', requireAuth, requireRoles('armeiro'), (r
   if (['pendente', 'orcado', 'agendado', 'concluido'].includes(req.body?.status)) {
     sch.status = req.body.status;
   }
+  if (typeof req.body?.servicoDesejado === 'string' && req.body.servicoDesejado.trim()) {
+    sch.servicoDesejado = cleanStr(req.body.servicoDesejado, 200);
+  }
+  if (typeof req.body?.modeloArma === 'string' && req.body.modeloArma.trim()) {
+    sch.modeloArma = cleanStr(req.body.modeloArma, 120);
+  }
+  if (typeof req.body?.calibre === 'string') {
+    sch.calibre = cleanStr(req.body.calibre, 40);
+  }
+  if (typeof req.body?.dataPreferencial === 'string') {
+    sch.dataPreferencial = cleanStr(req.body.dataPreferencial, 20);
+  }
+  if (typeof req.body?.observacoes === 'string') {
+    sch.observacoes = cleanStr(req.body.observacoes, 500);
+  }
   if (req.body?.valorEstimado !== undefined) {
     sch.valorEstimado = cleanNumber(req.body.valorEstimado, 0);
   }
@@ -1194,6 +1221,9 @@ app.post('/api/armaria/orders', requireAuth, requireRoles('armeiro'), (req: Auth
     return;
   }
 
+  const rawFoto = typeof req.body?.fotoUrl === 'string' ? req.body.fotoUrl.trim() : '';
+  const fotoUrl = rawFoto ? cleanUrl(rawFoto, '') || undefined : undefined;
+
   const order = {
     id: `gord-${crypto.randomUUID().slice(0, 8)}`,
     dataEntrada,
@@ -1211,6 +1241,7 @@ app.post('/api/armaria/orders', requireAuth, requireRoles('armeiro'), (req: Auth
     valorServico: cleanNumber(req.body?.valorServico, 0),
     descricaoServico: cleanStr(req.body?.descricaoServico, 800),
     dataEntrega: cleanStr(req.body?.dataEntrega, 20),
+    fotoUrl,
     status: 'Entrada' as GunsmithOrderStatus,
     movimentacoes: [
       {
@@ -1226,6 +1257,62 @@ app.post('/api/armaria/orders', requireAuth, requireRoles('armeiro'), (req: Auth
   db.gunsmithOrders.unshift(order);
   saveDb(db);
   res.status(201).json({ order });
+});
+
+app.patch('/api/armaria/orders/:id', requireAuth, requireRoles('armeiro'), (req: AuthedRequest, res) => {
+  const db = loadDb();
+  const order = db.gunsmithOrders.find((o) => o.id === req.params.id);
+  if (!order) {
+    res.status(404).json({ error: 'Ordem de armaria não encontrada.' });
+    return;
+  }
+  if (typeof req.body?.dataEntrada === 'string' && req.body.dataEntrada.trim()) {
+    order.dataEntrada = cleanStr(req.body.dataEntrada, 20);
+  }
+  if (typeof req.body?.horaEntrada === 'string' && req.body.horaEntrada.trim()) {
+    order.horaEntrada = cleanStr(req.body.horaEntrada, 10);
+  }
+  if (typeof req.body?.cpf === 'string' && req.body.cpf.trim()) {
+    order.cpf = formatCpfServer(req.body.cpf) || cleanStr(req.body.cpf, 24);
+  }
+  if (typeof req.body?.nomeProprietario === 'string' && req.body.nomeProprietario.trim()) {
+    order.nomeProprietario = cleanStr(req.body.nomeProprietario, 140);
+  }
+  if (typeof req.body?.acessoriosInseridos === 'string') {
+    order.acessoriosInseridos = cleanStr(req.body.acessoriosInseridos, 300);
+  }
+  if (typeof req.body?.carregadores === 'string') {
+    order.carregadores = cleanStr(req.body.carregadores, 100);
+  }
+  if (typeof req.body?.craf === 'string') order.craf = cleanStr(req.body.craf, 80);
+  if (typeof req.body?.sigma === 'string') order.sigma = cleanStr(req.body.sigma, 80);
+  if (typeof req.body?.sinarm === 'string') order.sinarm = cleanStr(req.body.sinarm, 80);
+  if (typeof req.body?.guia === 'string') order.guia = cleanStr(req.body.guia, 80);
+  if (typeof req.body?.porte === 'string') order.porte = cleanStr(req.body.porte, 80);
+  if (typeof req.body?.servicos === 'string' && req.body.servicos.trim()) {
+    order.servicos = cleanStr(req.body.servicos, 200);
+  }
+  if (req.body?.valorServico !== undefined) {
+    order.valorServico = cleanNumber(req.body.valorServico, 0);
+  }
+  if (typeof req.body?.descricaoServico === 'string') {
+    order.descricaoServico = cleanStr(req.body.descricaoServico, 800);
+  }
+  if (typeof req.body?.dataEntrega === 'string') {
+    order.dataEntrega = cleanStr(req.body.dataEntrega, 20);
+  }
+  if (typeof req.body?.fotoUrl === 'string') {
+    const trimmed = req.body.fotoUrl.trim();
+    order.fotoUrl = trimmed ? cleanUrl(trimmed, order.fotoUrl || '') || undefined : undefined;
+  }
+  order.movimentacoes.push({
+    dataHora: new Date().toISOString().replace('T', ' ').slice(0, 16),
+    status: order.status,
+    observacao: 'Dados da ordem de serviço / arma atualizados.',
+    responsavel: req.authUser!.nome,
+  });
+  saveDb(db);
+  res.json({ order });
 });
 
 app.patch('/api/armaria/orders/:id/move', requireAuth, requireRoles('armeiro'), (req: AuthedRequest, res) => {

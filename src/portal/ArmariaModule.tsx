@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowRight, CalendarClock, ClipboardCheck, Plus, Trash2, Wrench } from 'lucide-react';
+import { ArrowRight, CalendarClock, ClipboardCheck, Pencil, Plus, Trash2, Wrench } from 'lucide-react';
 import { apiRequest, formatCpf, formatCurrency, formatDateBR } from '../api';
 import type { ThemeConfig } from '../themes';
 import type {
@@ -8,6 +8,7 @@ import type {
   GunsmithSchedule,
   StoreProduct,
 } from '../types';
+import { ImageField } from './ImageField';
 
 interface ArmariaModuleProps {
   theme: ThemeConfig;
@@ -26,6 +27,10 @@ const ORDER_STATUSES: GunsmithOrderStatus[] = [
   'Entregue',
 ];
 
+const SERVICE_PAYMENT_OPTIONS = ['PIX', 'Cartão até 12x', 'Cartão até 6x', 'Cartão até 3x', 'Débito', 'Dinheiro'];
+
+const DEFAULT_SERVICE_IMAGE = '/src/assets/images/armaria_bancada_servico_1796825526444.jpg';
+
 export function ArmariaModule({
   theme,
   isAdmin = false,
@@ -39,8 +44,11 @@ export function ArmariaModule({
   const [moveNote, setMoveNote] = useState<Record<string, string>>({});
   const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
 
-  // Full weapon entry registry form with ALL requested fields
-  const [entryForm, setEntryForm] = useState({
+  const [editingOrderId, setEditingOrderId] = useState<string | null>(null);
+  const [editingServiceId, setEditingServiceId] = useState<string | null>(null);
+  const [editingScheduleId, setEditingScheduleId] = useState<string | null>(null);
+
+  const defaultEntryForm = () => ({
     dataEntrada: new Date().toISOString().slice(0, 10),
     horaEntrada: new Date().toTimeString().slice(0, 5),
     cpf: '',
@@ -56,53 +64,94 @@ export function ArmariaModule({
     valorServico: '',
     descricaoServico: '',
     dataEntrega: '',
+    fotoUrl: '',
   });
+  const [entryForm, setEntryForm] = useState(defaultEntryForm);
 
-  // Gunsmith store service creation
-  const [serviceForm, setServiceForm] = useState({
+  const defaultServiceForm = () => ({
     nome: '',
     descricao: '',
     preco: '',
+    precoPromocional: '',
     calibreOuEspecificacao: '',
+    fotoUrl: DEFAULT_SERVICE_IMAGE,
     formasPagamento: ['PIX', 'Cartão até 3x', 'Débito', 'Dinheiro'],
+  });
+  const [serviceForm, setServiceForm] = useState(defaultServiceForm);
+
+  const [scheduleEditForm, setScheduleEditForm] = useState({
+    servicoDesejado: '',
+    modeloArma: '',
+    calibre: '',
+    dataPreferencial: '',
+    valorEstimado: '',
+    observacoes: '',
+    status: 'pendente' as GunsmithSchedule['status'],
   });
 
   const gunsmithServices = storeProducts.filter((p) => p.categoria === 'Serviços de Armaria');
 
-  const handleCreateOrder = async (e: React.FormEvent) => {
+  const toggleServicePayment = (p: string) => {
+    setServiceForm((prev) => {
+      const next = prev.formasPagamento.includes(p)
+        ? prev.formasPagamento.filter((x) => x !== p)
+        : [...prev.formasPagamento, p];
+      return { ...prev, formasPagamento: next.length > 0 ? next : ['PIX'] };
+    });
+  };
+
+  const handleSaveOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     setMsg(null);
+    const payload = {
+      ...entryForm,
+      valorServico: Number(entryForm.valorServico) || 0,
+    };
     try {
-      await apiRequest('/api/armaria/orders', {
-        method: 'POST',
-        body: {
-          ...entryForm,
-          valorServico: Number(entryForm.valorServico) || 0,
-        },
-      });
+      if (editingOrderId) {
+        await apiRequest(`/api/armaria/orders/${editingOrderId}`, {
+          method: 'PATCH',
+          body: payload,
+        });
+        setEditingOrderId(null);
+        setMsg({ type: 'ok', text: 'Ordem de serviço da arma atualizada com sucesso.' });
+      } else {
+        await apiRequest('/api/armaria/orders', {
+          method: 'POST',
+          body: payload,
+        });
+        setMsg({ type: 'ok', text: 'Entrada de arma registrada no controle da Armaria.' });
+      }
       await onRefresh();
       setTab('ordens');
-      setMsg({ type: 'ok', text: 'Entrada de arma registrada no controle da Armaria.' });
-      setEntryForm({
-        dataEntrada: new Date().toISOString().slice(0, 10),
-        horaEntrada: new Date().toTimeString().slice(0, 5),
-        cpf: '',
-        nomeProprietario: '',
-        acessoriosInseridos: '',
-        carregadores: '',
-        craf: '',
-        sigma: '',
-        sinarm: '',
-        guia: '',
-        porte: '',
-        servicos: '',
-        valorServico: '',
-        descricaoServico: '',
-        dataEntrega: '',
-      });
+      setEntryForm(defaultEntryForm());
     } catch (err) {
-      setMsg({ type: 'err', text: err instanceof Error ? err.message : 'Erro ao registrar entrada.' });
+      setMsg({ type: 'err', text: err instanceof Error ? err.message : 'Erro ao salvar registro de arma.' });
     }
+  };
+
+  const handleEditOrder = (ord: GunsmithOrder) => {
+    setEditingOrderId(ord.id);
+    setEntryForm({
+      dataEntrada: ord.dataEntrada || new Date().toISOString().slice(0, 10),
+      horaEntrada: ord.horaEntrada || '09:00',
+      cpf: formatCpf(ord.cpf),
+      nomeProprietario: ord.nomeProprietario,
+      acessoriosInseridos: ord.acessoriosInseridos || '',
+      carregadores: ord.carregadores || '',
+      craf: ord.craf || '',
+      sigma: ord.sigma || '',
+      sinarm: ord.sinarm || '',
+      guia: ord.guia || '',
+      porte: ord.porte || '',
+      servicos: ord.servicos || '',
+      valorServico: String(ord.valorServico ?? ''),
+      descricaoServico: ord.descricaoServico || '',
+      dataEntrega: ord.dataEntrega || '',
+      fotoUrl: ord.fotoUrl || '',
+    });
+    setMsg(null);
+    setTab('nova-entrada');
   };
 
   const handleMoveOrder = async (id: string, status: GunsmithOrderStatus) => {
@@ -132,7 +181,26 @@ export function ArmariaModule({
     }
   };
 
+  const handleSaveScheduleEdit = async (id: string) => {
+    setMsg(null);
+    try {
+      await apiRequest(`/api/armaria/schedules/${id}`, {
+        method: 'PATCH',
+        body: {
+          ...scheduleEditForm,
+          valorEstimado: scheduleEditForm.valorEstimado ? Number(scheduleEditForm.valorEstimado) : 0,
+        },
+      });
+      setEditingScheduleId(null);
+      await onRefresh();
+      setMsg({ type: 'ok', text: 'Agendamento / orçamento atualizado com sucesso.' });
+    } catch (err) {
+      setMsg({ type: 'err', text: err instanceof Error ? err.message : 'Erro ao atualizar agendamento.' });
+    }
+  };
+
   const handleConvertScheduleToEntry = (sch: GunsmithSchedule) => {
+    setEditingOrderId(null);
     setEntryForm((prev) => ({
       ...prev,
       cpf: formatCpf(sch.cpf),
@@ -150,6 +218,10 @@ export function ArmariaModule({
     try {
       await apiRequest(`/api/armaria/orders/${id}`, { method: 'DELETE' });
       setConfirmDeleteKey(null);
+      if (editingOrderId === id) {
+        setEditingOrderId(null);
+        setEntryForm(defaultEntryForm());
+      }
       await onRefresh();
       setMsg({ type: 'ok', text: 'Registro de arma excluído da Armaria.' });
     } catch (err) {
@@ -162,6 +234,7 @@ export function ArmariaModule({
     try {
       await apiRequest(`/api/armaria/schedules/${id}`, { method: 'DELETE' });
       setConfirmDeleteKey(null);
+      if (editingScheduleId === id) setEditingScheduleId(null);
       await onRefresh();
       setMsg({ type: 'ok', text: 'Agendamento/orçamento excluído.' });
     } catch (err) {
@@ -169,37 +242,48 @@ export function ArmariaModule({
     }
   };
 
-  const handleCreateService = async (e: React.FormEvent) => {
+  const handleSaveService = async (e: React.FormEvent) => {
     e.preventDefault();
     setMsg(null);
+    const payload = {
+      ...serviceForm,
+      categoria: 'Serviços de Armaria',
+      preco: Number(serviceForm.preco),
+      precoPromocional: serviceForm.precoPromocional ? Number(serviceForm.precoPromocional) : '',
+      estoque: 99,
+    };
     try {
-      await apiRequest('/api/store', {
-        method: 'POST',
-        body: {
-          ...serviceForm,
-          categoria: 'Serviços de Armaria',
-          preco: Number(serviceForm.preco),
-          estoque: 99,
-        },
-      });
+      if (editingServiceId) {
+        await apiRequest(`/api/store/${editingServiceId}`, {
+          method: 'PATCH',
+          body: payload,
+        });
+        setEditingServiceId(null);
+        setMsg({ type: 'ok', text: 'Serviço de Armaria e imagem atualizados com sucesso.' });
+      } else {
+        await apiRequest('/api/store', {
+          method: 'POST',
+          body: payload,
+        });
+        setMsg({ type: 'ok', text: 'Serviço de Armaria publicado na Loja Virtual e página Armaria.' });
+      }
       await onRefresh();
-      setServiceForm({
-        nome: '',
-        descricao: '',
-        preco: '',
-        calibreOuEspecificacao: '',
-        formasPagamento: ['PIX', 'Cartão até 3x', 'Débito', 'Dinheiro'],
-      });
-      setMsg({ type: 'ok', text: 'Serviço de Armaria publicado na Loja Virtual e página Armaria.' });
+      setServiceForm(defaultServiceForm());
     } catch (err) {
-      setMsg({ type: 'err', text: err instanceof Error ? err.message : 'Erro ao publicar serviço.' });
+      setMsg({ type: 'err', text: err instanceof Error ? err.message : 'Erro ao salvar serviço.' });
     }
   };
 
   const handleDeleteService = async (id: string) => {
     try {
       await apiRequest(`/api/store/${id}`, { method: 'DELETE' });
+      setConfirmDeleteKey(null);
+      if (editingServiceId === id) {
+        setEditingServiceId(null);
+        setServiceForm(defaultServiceForm());
+      }
       await onRefresh();
+      setMsg({ type: 'ok', text: 'Serviço de Armaria removido.' });
     } catch (err) {
       setMsg({ type: 'err', text: err instanceof Error ? err.message : 'Erro ao remover serviço.' });
     }
@@ -213,12 +297,16 @@ export function ArmariaModule({
             Módulo do Armeiro
           </h2>
           <p className="text-xs mt-1" style={{ color: theme.textMuted }}>
-            Controle de entrada, movimentação e saída de armas (CRAF/SIGMA/SINARM/Guia/Porte), agendamentos e serviços na loja.
+            Controle e edição de entrada, movimentação, saída de armas (CRAF/SIGMA/SINARM/Guia/Porte), agendamentos e serviços na loja com imagens.
           </p>
         </div>
         <button
           type="button"
-          onClick={() => setTab('nova-entrada')}
+          onClick={() => {
+            setEditingOrderId(null);
+            setEntryForm(defaultEntryForm());
+            setTab('nova-entrada');
+          }}
           className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-semibold text-white cursor-pointer self-start"
           style={{ backgroundColor: theme.accent }}
         >
@@ -230,7 +318,7 @@ export function ArmariaModule({
       <div className="flex flex-wrap gap-2 border-b pb-3" style={{ borderColor: theme.surfaceBorder }}>
         {[
           { id: 'ordens', label: `Entrada / Movimentação / Saída (${orders.length})`, icon: ClipboardCheck },
-          { id: 'nova-entrada', label: 'Nova Entrada de Arma', icon: Plus },
+          { id: 'nova-entrada', label: editingOrderId ? 'Editando Ordem de Arma' : 'Nova Entrada de Arma', icon: editingOrderId ? Pencil : Plus },
           { id: 'agendamentos', label: `Agendamentos & Orçamentos (${schedules.length})`, icon: CalendarClock },
           { id: 'servicos-loja', label: `Serviços na Loja (${gunsmithServices.length})`, icon: Wrench },
         ].map((t) => {
@@ -276,16 +364,27 @@ export function ArmariaModule({
               style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder }}
             >
               <div className="flex flex-wrap items-start justify-between gap-4 border-b pb-3" style={{ borderColor: theme.surfaceBorder }}>
-                <div>
-                  <div className="text-xs font-mono-num font-semibold" style={{ color: theme.accent }}>
-                    Entrada: {formatDateBR(ord.dataEntrada)} às {ord.horaEntrada} · Status: {ord.status}
+                <div className="flex items-start gap-3.5 min-w-0">
+                  {ord.fotoUrl && (
+                    <img
+                      src={ord.fotoUrl}
+                      alt={ord.servicos}
+                      referrerPolicy="no-referrer"
+                      className="w-20 h-16 rounded-lg object-cover border shrink-0"
+                      style={{ borderColor: theme.surfaceBorder }}
+                    />
+                  )}
+                  <div className="min-w-0">
+                    <div className="text-xs font-mono-num font-semibold" style={{ color: theme.accent }}>
+                      Entrada: {formatDateBR(ord.dataEntrada)} às {ord.horaEntrada} · Status: {ord.status}
+                    </div>
+                    <h3 className="font-display text-2xl font-bold mt-0.5" style={{ color: theme.textPrimary }}>
+                      {ord.nomeProprietario} <span className="font-mono-num text-sm font-normal">({ord.cpf})</span>
+                    </h3>
                   </div>
-                  <h3 className="font-display text-2xl font-bold mt-0.5" style={{ color: theme.textPrimary }}>
-                    {ord.nomeProprietario} <span className="font-mono-num text-sm font-normal">({ord.cpf})</span>
-                  </h3>
                 </div>
-                <div className="flex items-start gap-3">
-                  <div className="text-right font-mono-num">
+                <div className="flex items-start gap-2">
+                  <div className="text-right font-mono-num mr-1">
                     <div className="text-lg font-bold" style={{ color: theme.accent }}>
                       {formatCurrency(ord.valorServico)}
                     </div>
@@ -293,6 +392,15 @@ export function ArmariaModule({
                       Entrega prevista: {ord.dataEntrega ? formatDateBR(ord.dataEntrega) : 'A definir'}
                     </div>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => handleEditOrder(ord)}
+                    title="Editar serviço / dados e foto da arma"
+                    className="p-1.5 rounded hover:bg-white/10 cursor-pointer"
+                    style={{ color: theme.textPrimary }}
+                  >
+                    <Pencil className="w-4 h-4" />
+                  </button>
                   {isAdmin && (
                     confirmDeleteKey === `ord-${ord.id}` ? (
                       <div className="flex items-center gap-1">
@@ -407,16 +515,32 @@ export function ArmariaModule({
         </div>
       )}
 
-      {/* TAB 2: FORMULÁRIO COMPLETO DE ENTRADA DE ARMA */}
+      {/* TAB 2: FORMULÁRIO COMPLETO DE ENTRADA / EDIÇÃO DE ARMA */}
       {tab === 'nova-entrada' && (
         <form
-          onSubmit={handleCreateOrder}
+          onSubmit={handleSaveOrder}
           className="rounded-xl border p-6 space-y-4"
           style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder }}
         >
-          <h3 className="font-display text-2xl font-bold" style={{ color: theme.textPrimary }}>
-            Ficha de Entrada de Arma na Armaria
-          </h3>
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-display text-2xl font-bold" style={{ color: theme.textPrimary }}>
+              {editingOrderId ? 'Editar Ordem de Serviço / Arma' : 'Ficha de Entrada de Arma na Armaria'}
+            </h3>
+            {editingOrderId && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingOrderId(null);
+                  setEntryForm(defaultEntryForm());
+                  setTab('ordens');
+                }}
+                className="text-xs font-semibold hover:underline cursor-pointer"
+                style={{ color: theme.textMuted }}
+              >
+                Cancelar edição
+              </button>
+            )}
+          </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <div>
@@ -573,6 +697,14 @@ export function ArmariaModule({
             </div>
           </div>
 
+          <ImageField
+            label="Foto da Arma / Registro do Serviço (Opcional)"
+            value={entryForm.fotoUrl}
+            onChange={(url) => setEntryForm({ ...entryForm, fotoUrl: url })}
+            theme={theme}
+            optional
+          />
+
           <div>
             <label className="block text-xs font-semibold mb-1">Descrição Detalhada do Serviço</label>
             <textarea
@@ -589,7 +721,7 @@ export function ArmariaModule({
             className="px-6 py-2.5 rounded-lg text-sm font-semibold text-white cursor-pointer"
             style={{ backgroundColor: theme.accent }}
           >
-            Salvar Registro de Entrada
+            {editingOrderId ? 'Salvar Alterações da Ordem' : 'Salvar Registro de Entrada'}
           </button>
         </form>
       )}
@@ -608,82 +740,193 @@ export function ArmariaModule({
             schedules.map((sch) => (
               <div
                 key={sch.id}
-                className="rounded-xl border p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                className="rounded-xl border p-5 space-y-4"
                 style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder }}
               >
-                <div className="space-y-1">
-                  <div className="text-xs font-semibold" style={{ color: theme.accent }}>
-                    {sch.tipoSolicitacao === 'agendamento-envio' ? 'Agendamento de Envio' : 'Pedido de Orçamento'} · Status: {sch.status.toUpperCase()}
-                  </div>
-                  <h4 className="font-semibold text-base" style={{ color: theme.textPrimary }}>
-                    {sch.nomeCliente} ({sch.cpf}) — {sch.modeloArma} {sch.calibre}
-                  </h4>
-                  <p className="text-xs" style={{ color: theme.textMuted }}>
-                    Serviço: {sch.servicoDesejado} · Contato: {sch.telefone} · Preferência: {sch.dataPreferencial || '—'}
-                  </p>
-                  {sch.observacoes && (
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <div className="text-xs font-semibold" style={{ color: theme.accent }}>
+                      {sch.tipoSolicitacao === 'agendamento-envio' ? 'Agendamento de Envio' : 'Pedido de Orçamento'} · Status: {sch.status.toUpperCase()}
+                      {sch.valorEstimado ? ` · Orçado: ${formatCurrency(sch.valorEstimado)}` : ''}
+                    </div>
+                    <h4 className="font-semibold text-base" style={{ color: theme.textPrimary }}>
+                      {sch.nomeCliente} ({sch.cpf}) — {sch.modeloArma} {sch.calibre}
+                    </h4>
                     <p className="text-xs" style={{ color: theme.textMuted }}>
-                      Obs: {sch.observacoes}
+                      Serviço: {sch.servicoDesejado} · Contato: {sch.telefone} · Preferência: {sch.dataPreferencial || '—'}
                     </p>
-                  )}
+                    {sch.observacoes && (
+                      <p className="text-xs" style={{ color: theme.textMuted }}>
+                        Obs: {sch.observacoes}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <select
+                      value={sch.status}
+                      onChange={(e) => handleUpdateSchedule(sch.id, e.target.value as GunsmithSchedule['status'])}
+                      className="px-3 py-1.5 text-xs rounded-lg border"
+                      style={{
+                        backgroundColor: theme.surfaceBg,
+                        borderColor: theme.surfaceBorder,
+                        color: theme.textPrimary,
+                      }}
+                    >
+                      <option value="pendente">Pendente</option>
+                      <option value="orcado">Orçado</option>
+                      <option value="agendado">Agendado</option>
+                      <option value="concluido">Concluído</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (editingScheduleId === sch.id) {
+                          setEditingScheduleId(null);
+                        } else {
+                          setEditingScheduleId(sch.id);
+                          setScheduleEditForm({
+                            servicoDesejado: sch.servicoDesejado || '',
+                            modeloArma: sch.modeloArma || '',
+                            calibre: sch.calibre || '',
+                            dataPreferencial: sch.dataPreferencial || '',
+                            valorEstimado: sch.valorEstimado ? String(sch.valorEstimado) : '',
+                            observacoes: sch.observacoes || '',
+                            status: sch.status,
+                          });
+                        }
+                      }}
+                      title="Editar orçamento / agendamento"
+                      className="p-1.5 rounded hover:bg-white/10 cursor-pointer"
+                      style={{ color: theme.textPrimary }}
+                    >
+                      <Pencil className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleConvertScheduleToEntry(sch)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white cursor-pointer"
+                      style={{ backgroundColor: theme.accent }}
+                    >
+                      Registrar Entrada
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                    {isAdmin && (
+                      confirmDeleteKey === `sch-${sch.id}` ? (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteSchedule(sch.id)}
+                            className="px-2 py-1 rounded text-[11px] font-semibold bg-red-600 text-white cursor-pointer"
+                          >
+                            Confirmar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteKey(null)}
+                            className="px-2 py-1 rounded text-[11px] border cursor-pointer"
+                            style={{ borderColor: theme.surfaceBorder }}
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteKey(`sch-${sch.id}`)}
+                          aria-label="Excluir agendamento"
+                          className="p-1.5 text-red-500 hover:bg-red-500/10 rounded cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )
+                    )}
+                  </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  <select
-                    value={sch.status}
-                    onChange={(e) => handleUpdateSchedule(sch.id, e.target.value as GunsmithSchedule['status'])}
-                    className="px-3 py-1.5 text-xs rounded-lg border"
-                    style={{
-                      backgroundColor: theme.surfaceBg,
-                      borderColor: theme.surfaceBorder,
-                      color: theme.textPrimary,
-                    }}
-                  >
-                    <option value="pendente">Pendente</option>
-                    <option value="orcado">Orçado</option>
-                    <option value="agendado">Agendado</option>
-                    <option value="concluido">Concluído</option>
-                  </select>
-                  <button
-                    type="button"
-                    onClick={() => handleConvertScheduleToEntry(sch)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white cursor-pointer"
-                    style={{ backgroundColor: theme.accent }}
-                  >
-                    Registrar Entrada
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
-                  {isAdmin && (
-                    confirmDeleteKey === `sch-${sch.id}` ? (
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteSchedule(sch.id)}
-                          className="px-2 py-1 rounded text-[11px] font-semibold bg-red-600 text-white cursor-pointer"
-                        >
-                          Confirmar
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteKey(null)}
-                          className="px-2 py-1 rounded text-[11px] border cursor-pointer"
+                {editingScheduleId === sch.id && (
+                  <div className="pt-3 border-t space-y-3" style={{ borderColor: theme.surfaceBorder }}>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                      <div>
+                        <label className="block text-[11px] font-semibold mb-1">Serviço Desejado</label>
+                        <input
+                          value={scheduleEditForm.servicoDesejado}
+                          onChange={(e) => setScheduleEditForm({ ...scheduleEditForm, servicoDesejado: e.target.value })}
+                          className="w-full px-2.5 py-1.5 text-xs rounded-lg border bg-transparent"
                           style={{ borderColor: theme.surfaceBorder }}
-                        >
-                          Cancelar
-                        </button>
+                        />
                       </div>
-                    ) : (
+                      <div>
+                        <label className="block text-[11px] font-semibold mb-1">Modelo da Arma</label>
+                        <input
+                          value={scheduleEditForm.modeloArma}
+                          onChange={(e) => setScheduleEditForm({ ...scheduleEditForm, modeloArma: e.target.value })}
+                          className="w-full px-2.5 py-1.5 text-xs rounded-lg border bg-transparent"
+                          style={{ borderColor: theme.surfaceBorder }}
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold mb-1">Calibre</label>
+                        <input
+                          value={scheduleEditForm.calibre}
+                          onChange={(e) => setScheduleEditForm({ ...scheduleEditForm, calibre: e.target.value })}
+                          className="w-full px-2.5 py-1.5 text-xs rounded-lg border bg-transparent"
+                          style={{ borderColor: theme.surfaceBorder }}
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold mb-1">Valor Estimado (R$)</label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          value={scheduleEditForm.valorEstimado}
+                          onChange={(e) => setScheduleEditForm({ ...scheduleEditForm, valorEstimado: e.target.value })}
+                          className="w-full px-2.5 py-1.5 text-xs rounded-lg border bg-transparent font-mono-num"
+                          style={{ borderColor: theme.surfaceBorder }}
+                        />
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <div>
+                        <label className="block text-[11px] font-semibold mb-1">Data Preferencial</label>
+                        <input
+                          type="date"
+                          value={scheduleEditForm.dataPreferencial}
+                          onChange={(e) => setScheduleEditForm({ ...scheduleEditForm, dataPreferencial: e.target.value })}
+                          className="w-full px-2.5 py-1.5 text-xs rounded-lg border bg-transparent font-mono-num"
+                          style={{ borderColor: theme.surfaceBorder }}
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="block text-[11px] font-semibold mb-1">Observações</label>
+                        <input
+                          value={scheduleEditForm.observacoes}
+                          onChange={(e) => setScheduleEditForm({ ...scheduleEditForm, observacoes: e.target.value })}
+                          className="w-full px-2.5 py-1.5 text-xs rounded-lg border bg-transparent"
+                          style={{ borderColor: theme.surfaceBorder }}
+                        />
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => setConfirmDeleteKey(`sch-${sch.id}`)}
-                        aria-label="Excluir agendamento"
-                        className="p-1.5 text-red-500 hover:bg-red-500/10 rounded cursor-pointer"
+                        onClick={() => handleSaveScheduleEdit(sch.id)}
+                        className="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-white cursor-pointer"
+                        style={{ backgroundColor: theme.accent }}
                       >
-                        <Trash2 className="w-4 h-4" />
+                        Salvar Alterações
                       </button>
-                    )
-                  )}
-                </div>
+                      <button
+                        type="button"
+                        onClick={() => setEditingScheduleId(null)}
+                        className="px-3 py-1.5 rounded-lg text-xs border cursor-pointer"
+                        style={{ borderColor: theme.surfaceBorder }}
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             ))
           )}
@@ -694,13 +937,28 @@ export function ArmariaModule({
       {tab === 'servicos-loja' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <form
-            onSubmit={handleCreateService}
+            onSubmit={handleSaveService}
             className="lg:col-span-5 rounded-xl border p-5 space-y-3.5 h-fit"
             style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder }}
           >
-            <h3 className="font-display text-2xl font-bold" style={{ color: theme.textPrimary }}>
-              Publicar Serviço de Armaria na Loja
-            </h3>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-display text-2xl font-bold" style={{ color: theme.textPrimary }}>
+                {editingServiceId ? 'Editar Serviço de Armaria' : 'Publicar Serviço de Armaria na Loja'}
+              </h3>
+              {editingServiceId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingServiceId(null);
+                    setServiceForm(defaultServiceForm());
+                  }}
+                  className="text-xs font-semibold hover:underline cursor-pointer"
+                  style={{ color: theme.textMuted }}
+                >
+                  Cancelar edição
+                </button>
+              )}
+            </div>
             <div>
               <label className="block text-xs font-semibold mb-1">Nome do Serviço *</label>
               <input
@@ -712,7 +970,7 @@ export function ArmariaModule({
                 style={{ borderColor: theme.surfaceBorder }}
               />
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-3 gap-2">
               <div>
                 <label className="block text-xs font-semibold mb-1">Valor (R$) *</label>
                 <input
@@ -721,7 +979,19 @@ export function ArmariaModule({
                   required
                   value={serviceForm.preco}
                   onChange={(e) => setServiceForm({ ...serviceForm, preco: e.target.value })}
-                  className="w-full px-3 py-2 text-sm rounded-lg border bg-transparent font-mono-num"
+                  className="w-full px-2.5 py-2 text-sm rounded-lg border bg-transparent font-mono-num"
+                  style={{ borderColor: theme.surfaceBorder }}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Promo (R$)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={serviceForm.precoPromocional}
+                  onChange={(e) => setServiceForm({ ...serviceForm, precoPromocional: e.target.value })}
+                  placeholder="Opcional"
+                  className="w-full px-2.5 py-2 text-sm rounded-lg border bg-transparent font-mono-num"
                   style={{ borderColor: theme.surfaceBorder }}
                 />
               </div>
@@ -730,12 +1000,44 @@ export function ArmariaModule({
                 <input
                   value={serviceForm.calibreOuEspecificacao}
                   onChange={(e) => setServiceForm({ ...serviceForm, calibreOuEspecificacao: e.target.value })}
-                  placeholder="Ex: Prazo 72h"
-                  className="w-full px-3 py-2 text-sm rounded-lg border bg-transparent"
+                  placeholder="Ex: 72h"
+                  className="w-full px-2.5 py-2 text-sm rounded-lg border bg-transparent"
                   style={{ borderColor: theme.surfaceBorder }}
                 />
               </div>
             </div>
+
+            <ImageField
+              label="Imagem do Serviço"
+              value={serviceForm.fotoUrl}
+              onChange={(url) => setServiceForm({ ...serviceForm, fotoUrl: url })}
+              theme={theme}
+            />
+
+            <div>
+              <label className="block text-xs font-semibold mb-1.5">Formas de Pagamento</label>
+              <div className="flex flex-wrap gap-1.5">
+                {SERVICE_PAYMENT_OPTIONS.map((p) => {
+                  const active = serviceForm.formasPagamento.includes(p);
+                  return (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => toggleServicePayment(p)}
+                      className="px-2.5 py-1 rounded text-[11px] font-semibold border cursor-pointer"
+                      style={{
+                        backgroundColor: active ? theme.accent : 'transparent',
+                        color: active ? '#FFFFFF' : theme.textMuted,
+                        borderColor: active ? theme.accent : theme.surfaceBorder,
+                      }}
+                    >
+                      {p}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             <div>
               <label className="block text-xs font-semibold mb-1">Descrição</label>
               <textarea
@@ -751,7 +1053,7 @@ export function ArmariaModule({
               className="w-full py-2.5 rounded-lg text-xs font-semibold text-white cursor-pointer"
               style={{ backgroundColor: theme.accent }}
             >
-              Cadastrar Serviço na Loja Virtual
+              {editingServiceId ? 'Salvar Alterações do Serviço' : 'Cadastrar Serviço na Loja Virtual'}
             </button>
           </form>
 
@@ -759,24 +1061,82 @@ export function ArmariaModule({
             {gunsmithServices.map((srv) => (
               <div
                 key={srv.id}
-                className="rounded-xl border p-4 flex items-center justify-between gap-4"
+                className="rounded-xl border p-4 flex items-start justify-between gap-4"
                 style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder }}
               >
-                <div>
-                  <h4 className="font-semibold text-sm" style={{ color: theme.textPrimary }}>{srv.nome}</h4>
-                  <p className="text-xs mt-0.5" style={{ color: theme.textMuted }}>{srv.descricao}</p>
-                  <div className="font-mono-num text-sm font-bold mt-1" style={{ color: theme.accent }}>
-                    {formatCurrency(srv.preco)}
+                <div className="flex items-start gap-3 min-w-0 flex-1">
+                  <img
+                    src={srv.fotoUrl}
+                    alt={srv.nome}
+                    referrerPolicy="no-referrer"
+                    className="w-16 h-14 rounded-lg object-cover shrink-0 border"
+                    style={{ borderColor: theme.surfaceBorder }}
+                  />
+                  <div className="min-w-0">
+                    <h4 className="font-semibold text-sm" style={{ color: theme.textPrimary }}>{srv.nome}</h4>
+                    {srv.calibreOuEspecificacao && (
+                      <div className="text-[11px] font-medium" style={{ color: theme.textMuted }}>
+                        {srv.calibreOuEspecificacao}
+                      </div>
+                    )}
+                    <p className="text-xs mt-0.5 line-clamp-2" style={{ color: theme.textMuted }}>{srv.descricao}</p>
+                    <div className="font-mono-num text-sm font-bold mt-1" style={{ color: theme.accent }}>
+                      {srv.precoPromocional
+                        ? `${formatCurrency(srv.precoPromocional)} (de ${formatCurrency(srv.preco)})`
+                        : formatCurrency(srv.preco)}
+                    </div>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => handleDeleteService(srv.id)}
-                  aria-label="Excluir serviço"
-                  className="p-2 text-red-500 hover:bg-red-500/10 rounded cursor-pointer"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingServiceId(srv.id);
+                      setServiceForm({
+                        nome: srv.nome,
+                        descricao: srv.descricao,
+                        preco: String(srv.preco),
+                        precoPromocional: srv.precoPromocional ? String(srv.precoPromocional) : '',
+                        calibreOuEspecificacao: srv.calibreOuEspecificacao || '',
+                        fotoUrl: srv.fotoUrl || DEFAULT_SERVICE_IMAGE,
+                        formasPagamento: srv.formasPagamento?.length ? srv.formasPagamento : ['PIX'],
+                      });
+                    }}
+                    title="Editar serviço e imagem"
+                    className="p-1.5 rounded hover:bg-white/10 cursor-pointer"
+                    style={{ color: theme.textPrimary }}
+                  >
+                    <Pencil className="w-4 h-4" />
+                  </button>
+                  {confirmDeleteKey === `srv-${srv.id}` ? (
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteService(srv.id)}
+                        className="px-2 py-1 rounded text-[11px] font-semibold bg-red-600 text-white cursor-pointer"
+                      >
+                        Confirmar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteKey(null)}
+                        className="px-2 py-1 rounded text-[11px] border cursor-pointer"
+                        style={{ borderColor: theme.surfaceBorder }}
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteKey(`srv-${srv.id}`)}
+                      aria-label="Excluir serviço"
+                      className="p-1.5 text-red-500 hover:bg-red-500/10 rounded cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
               </div>
             ))}
           </div>

@@ -62,12 +62,14 @@ export function ImageField({
   onChange,
   theme,
   hint,
+  optional = false,
 }: {
   label: string;
   value: string;
   onChange: (url: string) => void;
   theme: ThemeConfig;
   hint?: string;
+  optional?: boolean;
 }) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [processing, setProcessing] = useState(false);
@@ -168,6 +170,18 @@ export function ImageField({
                 </option>
               ))}
             </select>
+
+            {optional && value && (
+              <button
+                type="button"
+                onClick={() => onChange('')}
+                className="inline-flex items-center gap-1 px-2 py-1.5 rounded-md text-[11px] font-semibold border cursor-pointer"
+                style={{ borderColor: theme.surfaceBorder, color: theme.textMuted }}
+              >
+                <X className="w-3 h-3" />
+                Remover foto
+              </button>
+            )}
           </div>
 
           {isUploadedDataUri ? (
@@ -179,12 +193,12 @@ export function ImageField({
               </span>
               <button
                 type="button"
-                onClick={() => onChange(CLUB_IMAGE_PRESETS[0].url)}
+                onClick={() => onChange(optional ? '' : CLUB_IMAGE_PRESETS[0].url)}
                 className="inline-flex items-center gap-1 text-[11px] font-semibold hover:underline cursor-pointer shrink-0"
                 style={{ color: theme.textMuted }}
               >
                 <X className="w-3 h-3" />
-                Trocar por URL
+                {optional ? 'Remover' : 'Trocar por URL'}
               </button>
             </div>
           ) : (

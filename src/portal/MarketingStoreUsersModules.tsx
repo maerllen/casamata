@@ -1196,7 +1196,7 @@ export function StoreSalesPanel({
   storeProducts: StoreProduct[];
   onRefresh: () => Promise<void>;
 }) {
-  const [form, setForm] = useState({
+  const defaultProductForm = () => ({
     nome: '',
     categoria: 'Equipamentos' as StoreCategory,
     descricao: '',
@@ -1208,42 +1208,65 @@ export function StoreSalesPanel({
     formasPagamento: ['PIX', 'Cartão até 12x', 'Débito'],
     destaque: false,
   });
+
+  const [form, setForm] = useState(defaultProductForm);
+  const [editingProductId, setEditingProductId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
 
   const togglePayment = (p: string) => {
-    setForm((prev) => ({
-      ...prev,
-      formasPagamento: prev.formasPagamento.includes(p)
+    setForm((prev) => {
+      const next = prev.formasPagamento.includes(p)
         ? prev.formasPagamento.filter((x) => x !== p)
-        : [...prev.formasPagamento, p],
-    }));
+        : [...prev.formasPagamento, p];
+      return { ...prev, formasPagamento: next.length > 0 ? next : ['PIX'] };
+    });
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setMsg(null);
+    const payload = {
+      ...form,
+      preco: Number(form.preco),
+      precoPromocional: form.precoPromocional ? Number(form.precoPromocional) : '',
+      estoque: Number(form.estoque),
+    };
     try {
-      await apiRequest('/api/store', {
-        method: 'POST',
-        body: {
-          ...form,
-          preco: Number(form.preco),
-          precoPromocional: form.precoPromocional ? Number(form.precoPromocional) : undefined,
-          estoque: Number(form.estoque),
-        },
-      });
+      if (editingProductId) {
+        await apiRequest(`/api/store/${editingProductId}`, {
+          method: 'PATCH',
+          body: payload,
+        });
+        setEditingProductId(null);
+        setMsg('Produto e imagem atualizados na Loja Virtual!');
+      } else {
+        await apiRequest('/api/store', {
+          method: 'POST',
+          body: payload,
+        });
+        setMsg('Produto publicado na Loja Virtual!');
+      }
       await onRefresh();
-      setForm({
-        ...form,
-        nome: '',
-        descricao: '',
-        preco: '',
-        precoPromocional: '',
-        calibreOuEspecificacao: '',
-      });
-      setMsg('Produto publicado na Loja Virtual!');
+      setForm(defaultProductForm());
     } catch (err) {
-      setMsg(err instanceof Error ? err.message : 'Erro ao cadastrar produto.');
+      setMsg(err instanceof Error ? err.message : 'Erro ao salvar produto.');
+    }
+  };
+
+  const handleDeleteProduct = async (id: string) => {
+    setMsg(null);
+    try {
+      await apiRequest(`/api/store/${id}`, { method: 'DELETE' });
+      setConfirmDeleteId(null);
+      if (editingProductId === id) {
+        setEditingProductId(null);
+        setForm(defaultProductForm());
+      }
+      await onRefresh();
+      setMsg('Produto excluído da Loja Virtual.');
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : 'Erro ao excluir produto.');
     }
   };
 
@@ -1254,7 +1277,7 @@ export function StoreSalesPanel({
           Gestão da Loja Virtual (Vendas)
         </h2>
         <p className="text-xs mt-1" style={{ color: theme.textMuted }}>
-          Cadastre produtos nas categorias Armas, Munições, Equipamentos, Vestuário, Cutelaria e Para armas, com preços, promoções e pagamentos.
+          Cadastre e edite produtos nas categorias Armas, Munições, Equipamentos, Vestuário, Cutelaria, Para armas e Serviços de Armaria, incluindo preços, promoções, pagamentos e fotos.
         </p>
       </div>
 
@@ -1270,9 +1293,24 @@ export function StoreSalesPanel({
           className="lg:col-span-5 rounded-xl border p-5 space-y-3.5 h-fit"
           style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder }}
         >
-          <div className="flex items-center gap-2 font-display text-xl font-bold">
-            <ShoppingBag className="w-5 h-5" style={{ color: theme.accent }} />
-            Cadastrar Produto
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-display text-xl font-bold">
+              <ShoppingBag className="w-5 h-5" style={{ color: theme.accent }} />
+              {editingProductId ? 'Editar Produto da Loja' : 'Cadastrar Produto'}
+            </div>
+            {editingProductId && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingProductId(null);
+                  setForm(defaultProductForm());
+                }}
+                className="text-xs font-semibold hover:underline cursor-pointer"
+                style={{ color: theme.textMuted }}
+              >
+                Cancelar edição
+              </button>
+            )}
           </div>
 
           <div>
@@ -1352,20 +1390,12 @@ export function StoreSalesPanel({
             </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-semibold mb-1">Foto do Produto</label>
-            <select
-              value={form.fotoUrl}
-              onChange={(e) => setForm({ ...form, fotoUrl: e.target.value })}
-              className="w-full px-3 py-2 text-sm rounded-lg border"
-              style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder, color: theme.textPrimary }}
-            >
-              <option value="/src/assets/images/loja_equipamentos_taticos_1796825527263.jpg">Equipamentos & Munições</option>
-              <option value="/src/assets/images/hero_estande_tiro_1796825525225.jpg">Estande & Armas</option>
-              <option value="/src/assets/images/armaria_bancada_servico_1796825526444.jpg">Armaria & Acessórios</option>
-              <option value="/src/assets/images/infra_clube_lounges_1796825524459.jpg">Clube & Vestuário</option>
-            </select>
-          </div>
+          <ImageField
+            label="Foto do Produto"
+            value={form.fotoUrl}
+            onChange={(url) => setForm({ ...form, fotoUrl: url })}
+            theme={theme}
+          />
 
           <div>
             <label className="block text-xs font-semibold mb-1.5">Formas de Pagamento Aceitas</label>
@@ -1416,7 +1446,7 @@ export function StoreSalesPanel({
             className="w-full py-2.5 rounded-lg text-xs font-semibold text-white cursor-pointer"
             style={{ backgroundColor: theme.accent }}
           >
-            Salvar Produto na Loja
+            {editingProductId ? 'Salvar Alterações do Produto' : 'Salvar Produto na Loja'}
           </button>
         </form>
 
@@ -1428,10 +1458,17 @@ export function StoreSalesPanel({
               style={{ backgroundColor: theme.surfaceBg, borderColor: theme.surfaceBorder }}
             >
               <div className="flex items-center gap-3 min-w-0">
-                <img src={p.fotoUrl} alt={p.nome} referrerPolicy="no-referrer" className="w-16 h-12 rounded object-cover shrink-0" />
+                <img
+                  src={p.fotoUrl}
+                  alt={p.nome}
+                  referrerPolicy="no-referrer"
+                  className="w-16 h-12 rounded object-cover shrink-0 border"
+                  style={{ borderColor: theme.surfaceBorder }}
+                />
                 <div className="min-w-0">
                   <div className="text-xs font-semibold" style={{ color: theme.accent }}>
                     {p.categoria} · Estoque: {p.estoque}
+                    {p.destaque ? ' · Destaque' : ''}
                   </div>
                   <div className="font-semibold text-sm truncate" style={{ color: theme.textPrimary }}>{p.nome}</div>
                   <div className="text-xs font-mono-num" style={{ color: theme.textMuted }}>
@@ -1441,17 +1478,59 @@ export function StoreSalesPanel({
                   </div>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={async () => {
-                  await apiRequest(`/api/store/${p.id}`, { method: 'DELETE' });
-                  await onRefresh();
-                }}
-                aria-label="Excluir produto"
-                className="p-2 text-red-500 hover:bg-red-500/10 rounded cursor-pointer shrink-0"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingProductId(p.id);
+                    setForm({
+                      nome: p.nome,
+                      categoria: p.categoria,
+                      descricao: p.descricao,
+                      preco: String(p.preco),
+                      precoPromocional: p.precoPromocional ? String(p.precoPromocional) : '',
+                      estoque: String(p.estoque),
+                      calibreOuEspecificacao: p.calibreOuEspecificacao || '',
+                      fotoUrl: p.fotoUrl,
+                      formasPagamento: p.formasPagamento?.length ? p.formasPagamento : ['PIX'],
+                      destaque: Boolean(p.destaque),
+                    });
+                  }}
+                  title="Editar produto e imagem"
+                  className="p-1.5 rounded hover:bg-white/10 cursor-pointer"
+                  style={{ color: theme.textPrimary }}
+                >
+                  <Pencil className="w-4 h-4" />
+                </button>
+                {confirmDeleteId === p.id ? (
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteProduct(p.id)}
+                      className="px-2 py-1 rounded text-[11px] font-semibold bg-red-600 text-white cursor-pointer"
+                    >
+                      Confirmar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteId(null)}
+                      className="px-2 py-1 rounded text-[11px] border cursor-pointer"
+                      style={{ borderColor: theme.surfaceBorder }}
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteId(p.id)}
+                    aria-label="Excluir produto"
+                    className="p-1.5 text-red-500 hover:bg-red-500/10 rounded cursor-pointer"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
             </div>
           ))}
         </div>
