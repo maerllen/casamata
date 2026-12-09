@@ -607,7 +607,7 @@ export function CalendarCoursesPanel({
               <option value="/src/assets/images/curso_instrutor_tiro_1796825528326.jpg">Foto Instrução / Curso</option>
               <option value="/src/assets/images/armaria_bancada_servico_1796825526444.jpg">Foto Bancada Armaria</option>
               <option value="/src/assets/images/infra_clube_lounges_1796825524459.jpg">Foto Lounge / Infraestrutura</option>
-              <option value="/assets/aistudio/image_7c3e1654_5160a9c0.jpg">Arte Lobo Casamata</option>
+              <option value="/assets/aistudio/lobo_casamata_cutout_edited_097dc3ac.png">Lobo Oficial Casamata</option>
             </select>
             <textarea
               rows={2}

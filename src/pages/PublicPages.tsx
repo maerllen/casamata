@@ -86,8 +86,8 @@ export function HomePage({
 
       {/* Hero Split — Club Statement + Interactive Wolf Mascot */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 pt-4">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
-          <div className="lg:col-span-5 flex flex-col justify-center space-y-5">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+          <div className="lg:col-span-7 flex flex-col justify-center space-y-5">
             <p className="text-xs font-semibold uppercase tracking-widest" style={{ color: theme.accent }}>
               Betim · Minas Gerais · Estande Indoor & Armaria
             </p>
@@ -97,7 +97,7 @@ export function HomePage({
             >
               Casamata Clube de Tiro e Caça
             </h1>
-            <p className="text-base leading-relaxed" style={{ color: theme.textMuted }}>
+            <p className="text-base leading-relaxed max-w-xl" style={{ color: theme.textMuted }}>
               Estrutura completa para tiro esportivo, formação com instrutores credenciados, armaria de precisão, loja técnica e controle integrado de habitualidades e provas.
             </p>
             <div className="flex flex-wrap items-center gap-3 pt-2">
@@ -125,7 +125,7 @@ export function HomePage({
             </div>
           </div>
 
-          <div className="lg:col-span-7 flex items-center">
+          <div className="lg:col-span-5 flex items-center justify-center">
             <WolfMascotShowcase
               theme={theme}
               interactiveEnabled={settings.wolfInteractiveEnabled}

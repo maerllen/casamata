@@ -21,6 +21,9 @@ export interface ThemeConfig {
   wolfGreeting: string;
   wolfBadgeText: string;
   wolfFrameGlow: string;
+  wolfImageSrc: string;
+  wolfIsCutout: boolean;
+  wolfBackdrop: string;
   wolfOverlayMotif:
     | 'default'
     | 'tactical-black'
@@ -34,6 +37,8 @@ export interface ThemeConfig {
     | 'pink-october'
     | 'blue-november';
 }
+
+const OFFICIAL_WOLF_CUTOUT = '/assets/aistudio/lobo_casamata_cutout_edited_097dc3ac.png';
 
 export const SITE_THEMES: Record<SiteThemeId, ThemeConfig> = {
   padrao: {
@@ -55,8 +60,11 @@ export const SITE_THEMES: Record<SiteThemeId, ThemeConfig> = {
     textMuted: '#575E6B',
     footerBg: '#1B1E23',
     wolfGreeting: 'Bem-vindo à alcateia Casamata. Precisão, disciplina e segurança em cada disparo.',
-    wolfBadgeText: 'Guardião Casamata',
-    wolfFrameGlow: 'rgba(201, 91, 43, 0.35)',
+    wolfBadgeText: 'Mascote Oficial Casamata',
+    wolfFrameGlow: 'rgba(201, 91, 43, 0.30)',
+    wolfImageSrc: OFFICIAL_WOLF_CUTOUT,
+    wolfIsCutout: true,
+    wolfBackdrop: 'radial-gradient(circle at 50% 32%, rgba(201,91,43,0.32) 0%, #1C1F26 62%, #111318 100%)',
     wolfOverlayMotif: 'default',
   },
   'tons-de-preto': {
@@ -78,15 +86,18 @@ export const SITE_THEMES: Record<SiteThemeId, ThemeConfig> = {
     textMuted: '#9CA3AF',
     footerBg: '#07080A',
     wolfGreeting: 'Modo Noturno Ativo. Foco total na linha de tiro — operação silenciosa no estande.',
-    wolfBadgeText: 'Edição Black Ops',
-    wolfFrameGlow: 'rgba(217, 119, 54, 0.42)',
+    wolfBadgeText: 'Edição Black Tactical',
+    wolfFrameGlow: 'rgba(217, 119, 54, 0.36)',
+    wolfImageSrc: OFFICIAL_WOLF_CUTOUT,
+    wolfIsCutout: true,
+    wolfBackdrop: 'radial-gradient(circle at 50% 28%, rgba(217,119,54,0.22) 0%, #0E1014 58%, #060709 100%)',
     wolfOverlayMotif: 'tactical-black',
   },
   natal: {
     id: 'natal',
     name: 'Natal no Clube',
     shortLabel: 'Natal',
-    description: 'Vermelho natalino, verde pinheiro e dourado com o Lobo de gorro e neve.',
+    description: 'Vermelho natalino, verde pinheiro e dourado com o Lobo em edição especial de Natal.',
     isDark: false,
     headerBg: '#8E1B1B',
     headerText: '#FFFFFF',
@@ -102,14 +113,17 @@ export const SITE_THEMES: Record<SiteThemeId, ThemeConfig> = {
     footerBg: '#13281E',
     wolfGreeting: 'Feliz Natal, atiradores! Que o novo ano traga excelentes agrupamentos e confraternização.',
     wolfBadgeText: 'Especial de Natal',
-    wolfFrameGlow: 'rgba(212, 175, 55, 0.45)',
+    wolfFrameGlow: 'rgba(212, 175, 55, 0.42)',
+    wolfImageSrc: '/src/assets/images/lobo_natal_1796827577271.jpg',
+    wolfIsCutout: false,
+    wolfBackdrop: '#12241B',
     wolfOverlayMotif: 'christmas',
   },
   'dia-das-maes': {
     id: 'dia-das-maes',
     name: 'Dia das Mães',
     shortLabel: 'Dia das Mães',
-    description: 'Vinho suave, rosé elegante e moldura botânica homenageando as mães do clube.',
+    description: 'Vinho suave, rosé elegante e homenagem dedicada às mães do clube.',
     isDark: false,
     headerBg: '#8A3352',
     headerText: '#FFFFFF',
@@ -125,14 +139,17 @@ export const SITE_THEMES: Record<SiteThemeId, ThemeConfig> = {
     footerBg: '#26141B',
     wolfGreeting: 'Homenagem especial às mães que inspiram força, precisão e cuidado dentro e fora do estande.',
     wolfBadgeText: 'Especial Dia das Mães',
-    wolfFrameGlow: 'rgba(184, 93, 122, 0.4)',
+    wolfFrameGlow: 'rgba(184, 93, 122, 0.38)',
+    wolfImageSrc: '/src/assets/images/lobo_dia_das_maes_1796827580166.jpg',
+    wolfIsCutout: false,
+    wolfBackdrop: '#211319',
     wolfOverlayMotif: 'mothers-day',
   },
   aniversario: {
     id: 'aniversario',
     name: 'Mês Aniversário do Clube',
     shortLabel: 'Aniversário',
-    description: 'Preto gala, ouro comemorativo e celebração especial com o Lobo coroado.',
+    description: 'Preto gala, ouro comemorativo e Lobo em edição especial de Aniversário.',
     isDark: true,
     headerBg: '#171512',
     headerText: '#F8F3E6',
@@ -148,7 +165,10 @@ export const SITE_THEMES: Record<SiteThemeId, ThemeConfig> = {
     footerBg: '#0B0A08',
     wolfGreeting: 'Mês de Aniversário Casamata! Torneios comemorativos, brindes e condições especiais na loja.',
     wolfBadgeText: 'Aniversário Casamata',
-    wolfFrameGlow: 'rgba(212, 160, 36, 0.5)',
+    wolfFrameGlow: 'rgba(212, 160, 36, 0.45)',
+    wolfImageSrc: '/src/assets/images/lobo_aniversario_1796827579702.jpg',
+    wolfIsCutout: false,
+    wolfBackdrop: '#090806',
     wolfOverlayMotif: 'anniversary',
   },
   halloween: {
@@ -171,14 +191,17 @@ export const SITE_THEMES: Record<SiteThemeId, ThemeConfig> = {
     footerBg: '#0D0812',
     wolfGreeting: 'Noite de Caça no Casamata! Prepare sua lanterna tática para a prova noturna de Halloween.',
     wolfBadgeText: 'Halloween Night Shoot',
-    wolfFrameGlow: 'rgba(240, 106, 26, 0.5)',
+    wolfFrameGlow: 'rgba(240, 106, 26, 0.44)',
+    wolfImageSrc: '/src/assets/images/lobo_halloween_1796827578651.jpg',
+    wolfIsCutout: false,
+    wolfBackdrop: '#130D1C',
     wolfOverlayMotif: 'halloween',
   },
   pascoa: {
     id: 'pascoa',
     name: 'Páscoa Casamata',
     shortLabel: 'Páscoa',
-    description: 'Tons de cacau, caramelo dourado e creme com interação especial de Páscoa.',
+    description: 'Tons de cacau, caramelo dourado e Lobo em edição temática de Páscoa.',
     isDark: false,
     headerBg: '#5C3A28',
     headerText: '#FFF9F2',
@@ -194,7 +217,10 @@ export const SITE_THEMES: Record<SiteThemeId, ThemeConfig> = {
     footerBg: '#241710',
     wolfGreeting: 'Feliz Páscoa à família Casamata! Renove a mira e aproveite o feriado no clube.',
     wolfBadgeText: 'Páscoa no Clube',
-    wolfFrameGlow: 'rgba(181, 123, 72, 0.4)',
+    wolfFrameGlow: 'rgba(181, 123, 72, 0.38)',
+    wolfImageSrc: '/src/assets/images/lobo_pascoa_1796827580666.jpg',
+    wolfIsCutout: false,
+    wolfBackdrop: '#1B110B',
     wolfOverlayMotif: 'easter',
   },
   'dia-dos-pais': {
@@ -217,7 +243,10 @@ export const SITE_THEMES: Record<SiteThemeId, ThemeConfig> = {
     footerBg: '#101C29',
     wolfGreeting: 'Feliz Dia dos Pais! Traga seu pai para um dia inesquecível de tiro esportivo.',
     wolfBadgeText: 'Especial Dia dos Pais',
-    wolfFrameGlow: 'rgba(176, 106, 46, 0.4)',
+    wolfFrameGlow: 'rgba(176, 106, 46, 0.36)',
+    wolfImageSrc: OFFICIAL_WOLF_CUTOUT,
+    wolfIsCutout: true,
+    wolfBackdrop: 'radial-gradient(circle at 50% 30%, rgba(176,106,46,0.32) 0%, #152536 60%, #0C1621 100%)',
     wolfOverlayMotif: 'fathers-day',
   },
   independencia: {
@@ -240,14 +269,17 @@ export const SITE_THEMES: Record<SiteThemeId, ThemeConfig> = {
     footerBg: '#102419',
     wolfGreeting: 'Semana da Pátria no Casamata! Etapa especial de precisão em homenagem ao 7 de Setembro.',
     wolfBadgeText: 'Semana da Pátria',
-    wolfFrameGlow: 'rgba(201, 150, 18, 0.45)',
+    wolfFrameGlow: 'rgba(201, 150, 18, 0.40)',
+    wolfImageSrc: OFFICIAL_WOLF_CUTOUT,
+    wolfIsCutout: true,
+    wolfBackdrop: 'radial-gradient(circle at 50% 28%, rgba(201,150,18,0.28) 0%, #103A22 58%, #0A2014 100%)',
     wolfOverlayMotif: 'independence',
   },
   'outubro-rosa': {
     id: 'outubro-rosa',
     name: 'Outubro Rosa',
     shortLabel: 'Outubro Rosa',
-    description: 'Campanha de conscientização e apoio ao tiro feminino com laço rosa no Lobo.',
+    description: 'Campanha de conscientização e apoio ao tiro feminino com destaque rosa discreto.',
     isDark: false,
     headerBg: '#B8336A',
     headerText: '#FFFFFF',
@@ -263,7 +295,10 @@ export const SITE_THEMES: Record<SiteThemeId, ThemeConfig> = {
     footerBg: '#24141C',
     wolfGreeting: 'Outubro Rosa: prevenção é o melhor alvo. Apoiamos e celebramos a saúde da mulher.',
     wolfBadgeText: 'Outubro Rosa',
-    wolfFrameGlow: 'rgba(201, 65, 122, 0.4)',
+    wolfFrameGlow: 'rgba(201, 65, 122, 0.36)',
+    wolfImageSrc: OFFICIAL_WOLF_CUTOUT,
+    wolfIsCutout: true,
+    wolfBackdrop: 'radial-gradient(circle at 50% 30%, rgba(201,65,122,0.34) 0%, #24141C 62%, #140B10 100%)',
     wolfOverlayMotif: 'pink-october',
   },
   'novembro-azul': {
@@ -286,7 +321,10 @@ export const SITE_THEMES: Record<SiteThemeId, ThemeConfig> = {
     footerBg: '#101D2B',
     wolfGreeting: 'Novembro Azul no Casamata: cuidar da saúde é sinal de responsabilidade e força.',
     wolfBadgeText: 'Novembro Azul',
-    wolfFrameGlow: 'rgba(30, 107, 184, 0.42)',
+    wolfFrameGlow: 'rgba(30, 107, 184, 0.38)',
+    wolfImageSrc: OFFICIAL_WOLF_CUTOUT,
+    wolfIsCutout: true,
+    wolfBackdrop: 'radial-gradient(circle at 50% 30%, rgba(30,107,184,0.36) 0%, #102033 62%, #0A131E 100%)',
     wolfOverlayMotif: 'blue-november',
   },
 };
